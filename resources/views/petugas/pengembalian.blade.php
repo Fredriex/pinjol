@@ -29,8 +29,11 @@
         $inputOk   = 'border-gray-200 dark:border-gray-700/80 focus:border-indigo-500 focus:ring-indigo-500/20';
         $inputErr  = 'border-red-400 dark:border-red-500/80 focus:border-red-500 focus:ring-red-500/20 bg-red-50/30 dark:bg-red-950/10';
         $labelCls  = 'block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5';
-        
-        $isPengembalian = ($peminjaman->status_pengajuan == 'Dipinjam');
+
+        // Case-insensitive agar cocok dengan 'dipinjam' maupun 'Dipinjam'
+        $isPengembalian = strtolower(trim($peminjaman->status_pengajuan ?? '')) === 'dipinjam';
+        $fotoField      = $isPengembalian ? 'foto_akhir' : 'foto_baseline';
+        $kondisiField   = $isPengembalian ? 'kondisi_akhir' : 'kondisi_baseline';
     @endphp
 
     <div class="py-8 sm:py-10">
@@ -46,7 +49,7 @@
                         </h4>
                     </div>
                     <div>
-                        <span class="px-3 py-1 rounded-full text-xs font-bold {{ $isPengembalian ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200' }}">
+                        <span class="px-3 py-1 rounded-full text-xs font-bold {{ $isPengembalian ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800' }}">
                             {{ $isPengembalian ? 'Tahap 2: Pengembalian' : 'Tahap 1: Serah Terima' }}
                         </span>
                     </div>
@@ -68,11 +71,11 @@
 
             <!-- Form Inspeksi -->
             <div class="bg-white dark:bg-gray-800/95 rounded-2xl shadow-xl shadow-gray-200/50 dark:shadow-none border border-gray-200/80 dark:border-gray-700/80 overflow-hidden transition-colors">
-                
-                <form action="{{ route('petugas.inspeksi.store', $peminjaman->id_peminjaman) }}" 
-                      method="POST" 
-                      enctype="multipart/form-data" 
-                      x-data="{ loading: false, photoPreview: null }" 
+
+                <form action="{{ route('petugas.inspeksi.store', $peminjaman->id_peminjaman) }}"
+                      method="POST"
+                      enctype="multipart/form-data"
+                      x-data="{ loading: false, photoPreview: null }"
                       @submit="loading = true">
                     @csrf
 
@@ -86,54 +89,59 @@
 
                             <div class="mt-2 flex justify-center rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-700 px-6 py-8 transition hover:border-indigo-500 dark:hover:border-indigo-400 bg-gray-50/50 dark:bg-gray-900/50">
                                 <div class="text-center space-y-3">
-                                    
-                                    <!-- Dynamic Preview / Default Placeholder -->
-                                    <template x-if="!photoPreview">
-                                        <div class="flex flex-col items-center">
-                                            <div class="h-12 w-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-2">
-                                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M68 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                            </div>
-                                            <div class="flex text-xs text-gray-600 dark:text-gray-400">
-                                                <label for="foto_inspeksi" class="relative cursor-pointer rounded-md font-bold text-indigo-600 dark:text-indigo-400 hover:underline focus-within:outline-none">
-                                                    <span>Pilih foto kamera/galeri</span>
-                                                    <input id="foto_inspeksi" 
-                                                           name="{{ $isPengembalian ? 'foto_akhir' : 'foto_baseline' }}" 
-                                                           type="file" 
-                                                           accept="image/*" 
-                                                           class="sr-only" 
-                                                           required
-                                                           x-on:change="
-                                                                const file = $event.target.files[0];
-                                                                if (file) {
-                                                                    const reader = new FileReader();
-                                                                    reader.onload = (e) => { photoPreview = e.target.result; };
-                                                                    reader.readAsDataURL(file);
-                                                                }
-                                                           ">
-                                                </label>
-                                                <p class="pl-1">atau tarik file ke sini</p>
-                                            </div>
-                                            <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-1">PNG, JPG, JPEG hingga 5MB</p>
+
+                                    <!-- Input File tetap berada di DOM (tidak dibungkus template x-if) -->
+                                    <input id="foto_inspeksi"
+                                           name="{{ $fotoField }}"
+                                           type="file"
+                                           accept="image/*"
+                                           class="sr-only"
+                                           required
+                                           x-on:change="
+                                                const file = $event.target.files[0];
+                                                if (file) {
+                                                    const reader = new FileReader();
+                                                    reader.onload = (e) => { photoPreview = e.target.result; };
+                                                    reader.readAsDataURL(file);
+                                                }
+                                           ">
+
+                                    <!-- Placeholder Sebelum Pilih Foto -->
+                                    <div x-show="!photoPreview" class="flex flex-col items-center">
+                                        <div class="h-12 w-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-2">
+                                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                                            </svg>
                                         </div>
-                                    </template>
+                                        <div class="flex text-xs text-gray-600 dark:text-gray-400">
+                                            <label for="foto_inspeksi" class="relative cursor-pointer rounded-md font-bold text-indigo-600 dark:text-indigo-400 hover:underline focus-within:outline-none">
+                                                <span>Pilih foto kamera/galeri</span>
+                                            </label>
+                                            <p class="pl-1">atau tarik file ke sini</p>
+                                        </div>
+                                        <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-1">PNG, JPG, JPEG hingga 5MB</p>
+                                    </div>
 
                                     <!-- Image Preview State -->
-                                    <template x-if="photoPreview">
-                                        <div class="flex flex-col items-center space-y-3">
-                                            <img :src="photoPreview" class="h-44 w-auto rounded-xl object-cover border border-gray-200 dark:border-gray-700 shadow-md">
-                                            <button type="button" 
-                                                    x-on:click="photoPreview = null; document.getElementById('foto_inspeksi').value = ''" 
+                                    <div x-show="photoPreview" x-cloak class="flex flex-col items-center space-y-3">
+                                        <img :src="photoPreview" class="h-44 w-auto rounded-xl object-cover border border-gray-200 dark:border-gray-700 shadow-md">
+                                        <div class="flex items-center gap-3">
+                                            <label for="foto_inspeksi" class="cursor-pointer text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
+                                                Pilih Ulang
+                                            </label>
+                                            <span class="text-gray-300 dark:text-gray-600">|</span>
+                                            <button type="button"
+                                                    x-on:click="photoPreview = null; document.getElementById('foto_inspeksi').value = ''"
                                                     class="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline">
-                                                Ganti Foto Inspeksi
+                                                Hapus Foto
                                             </button>
                                         </div>
-                                    </template>
+                                    </div>
 
                                 </div>
                             </div>
-                            @error($isPengembalian ? 'foto_akhir' : 'foto_baseline')
+                            @error($fotoField)
                                 <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
                             @enderror
                         </div>
@@ -141,31 +149,37 @@
                         <!-- Kondisi Fisik -->
                         <div>
                             <label for="kondisi_fisik" class="{{ $labelCls }}">Penilaian Kondisi Fisik Aset</label>
-                            <select id="kondisi_fisik" 
-                                    name="{{ $isPengembalian ? 'kondisi_akhir' : 'kondisi_baseline' }}" 
-                                    class="{{ $inputBase }} {{ $errors->has('kondisi_fisik') ? $inputErr : $inputOk }} cursor-pointer" 
+                            <select id="kondisi_fisik"
+                                    name="{{ $kondisiField }}"
+                                    class="{{ $inputBase }} {{ $errors->has($kondisiField) ? $inputErr : $inputOk }} cursor-pointer"
                                     required>
-                                <option value="Baik" selected>Baik (Sesuai Standar Operasional)</option>
-                                <option value="Rusak Ringan">Rusak Ringan (Ada goresan/cacat fungsi minor)</option>
-                                <option value="Rusak Berat">Rusak Berat (Tidak berfungsi / komponen patah)</option>
+                                <option value="Baik" {{ old($kondisiField, 'Baik') == 'Baik' ? 'selected' : '' }}>Baik (Sesuai Standar Operasional)</option>
+                                <option value="Rusak Ringan" {{ old($kondisiField) == 'Rusak Ringan' ? 'selected' : '' }}>Rusak Ringan (Ada goresan/cacat fungsi minor)</option>
+                                <option value="Rusak Berat" {{ old($kondisiField) == 'Rusak Berat' ? 'selected' : '' }}>Rusak Berat (Tidak berfungsi / komponen patah)</option>
                             </select>
+                            @error($kondisiField)
+                                <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
+                            @enderror
                         </div>
 
                         <!-- Catatan / Keterangan Inspeksi -->
                         <div>
                             <label for="catatan_inspeksi" class="{{ $labelCls }}">Catatan Tambahan Petugas Gudang</label>
-                            <textarea id="catatan_inspeksi" 
-                                      name="catatan_inspeksi" 
-                                      rows="3" 
+                            <textarea id="catatan_inspeksi"
+                                      name="catatan_inspeksi"
+                                      rows="3"
                                       placeholder="Tuliskan kelengkapan aksesoris (misal: charger, kabel HDMI, tas) atau indikasi kerusakan jika ada..."
-                                      class="{{ $inputBase }} resize-y {{ $errors->has('catatan_inspeksi') ? $inputErr : $inputOk }}"></textarea>
+                                      class="{{ $inputBase }} resize-y {{ $errors->has('catatan_inspeksi') ? $inputErr : $inputOk }}">{{ old('catatan_inspeksi') }}</textarea>
+                            @error('catatan_inspeksi')
+                                <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
+                            @enderror
                         </div>
 
                     </div>
 
                     <!-- Action Footer -->
                     <div class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 bg-gray-50/80 dark:bg-gray-900/60 border-t border-gray-100 dark:border-gray-700/80">
-                        <a href="{{ route('petugas.dashboard') }}" 
+                        <a href="{{ route('petugas.dashboard') }}"
                            class="inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition py-2 px-3 rounded-lg">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -179,8 +193,8 @@
                                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
                             </svg>
-                            <span x-text="loading ? 'Menyimpan Hasil Inspeksi...' : 'Simpan Inspeksi & Selesaikan'">
-                                Simpan Inspeksi & Selesaikan
+                            <span x-text="loading ? 'Menyimpan Hasil Inspeksi...' : '{{ $isPengembalian ? 'Konfirmasi Pengembalian Barang' : 'Konfirmasi Serah Terima Barang' }}'">
+                                {{ $isPengembalian ? 'Konfirmasi Pengembalian Barang' : 'Konfirmasi Serah Terima Barang' }}
                             </span>
                         </button>
                     </div>

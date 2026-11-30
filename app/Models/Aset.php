@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
@@ -15,10 +16,16 @@ class Aset extends Model
         'kategori',
         'kondisi_saat_ini',
         'status_aktif',
+        'kategori_aset_id'
     ];
 
     public function peminjaman()
     {
         return $this->hasMany(Peminjaman::class, 'id_aset', 'id_aset');
     }
+
+    public function kategoriAset()
+{
+    return $this->belongsTo(KategoriAset::class, 'kategori_aset_id');
+}
 }

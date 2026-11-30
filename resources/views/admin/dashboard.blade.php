@@ -3,18 +3,18 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
                 <h2 class="font-bold text-2xl text-gray-900 dark:text-gray-100 tracking-tight">
-                    {{ __('Dashboard Otorisasi & Pengelolaan Aset') }}
+                    {{ __('Perizinan Peminjaman') }}
                 </h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    Kelola persetujuan izin peminjaman fasilitas/barang dan pantau batas waktu SLA secara real-time.
+                    Kelola persetujuan izin peminjaman fasilitas/barang.
                 </p>
             </div>
-            <div class="flex items-center gap-2">
+            <!-- <div class="flex items-center gap-2">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
                     <span class="h-2 w-2 rounded-full bg-amber-500 animate-pulse"></span>
                     SLA Monitor Active
                 </span>
-            </div>
+            </div> -->
         </div>
     </x-slot>
 
@@ -122,7 +122,7 @@
                                 <th class="px-6 py-4">ASET / FASILITAS</th>
                                 <th class="px-6 py-4">JADWAL PINJAM</th>
                                 <th class="px-6 py-4">TUJUAN KEGIATAN</th>
-                                <th class="px-6 py-4">SISA WAKTU SLA</th>
+                                <!-- <th class="px-6 py-4">SISA WAKTU SLA</th> -->
                                 <th class="px-6 py-4 text-center">OTORISASI</th>
                             </tr>
                         </thead>
@@ -173,7 +173,7 @@
                                     </td>
 
                                     <!-- Sisa SLA -->
-                                    <td class="px-6 py-4 whitespace-nowrap">
+                                    <!-- <td class="px-6 py-4 whitespace-nowrap">
                                         @if($isTerlewat)
                                             <span class="inline-flex items-center gap-1.5 bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm shadow-red-600/30 animate-pulse">
                                                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
@@ -189,7 +189,7 @@
                                                 {{ $sisaSla->h }}j {{ $sisaSla->i }}m tersisa
                                             </span>
                                         @endif
-                                    </td>
+                                    </td> -->
 
                                     <!-- Aksi Otorisasi -->
                                     <td class="px-6 py-4 text-center whitespace-nowrap">

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Aset;
 use App\Models\Peminjaman;
 use Illuminate\Http\Request;
+use App\Models\KategoriAset;
 
 class AsetController extends Controller
 {
@@ -88,22 +89,25 @@ class AsetController extends Controller
     public function toggleStatus($id)
     {
         $aset = Aset::findOrFail($id);
+        $current = $aset->status_aktif;
 
-        // Cek apakah aset pernah digunakan pada transaksi peminjaman
-        $adaTransaksi = Peminjaman::where('id_aset', $aset->id_aset)->exists();
-
-        // Jika pernah dipakai transaksi, paksa ubah status_aktif menjadi 0 (Soft Delete/Disable)
-        if ($adaTransaksi) {
-            $statusBaru = $aset->status_aktif == 1 ? 0 : 1;
-            $aset->update(['status_aktif' => $statusBaru]);
-
-            $pesan = $statusBaru == 0 ? 'Aset dinonaktifkan (tidak dihapus permanen karena memiliki riwayat transaksi).' : 'Aset berhasil diaktifkan kembali.';
-            return back()->with('success', $pesan);
+        if (is_bool($current) || is_numeric($current)) {
+            $newStatus = !(bool) $current;
+            $isAktif = $newStatus;
+        } else {
+            $isCurrentlyAktif = strtolower((string) $current) === 'aktif';
+            $newStatus = $isCurrentlyAktif ? 'Nonaktif' : 'Aktif';
+            $isAktif = !$isCurrentlyAktif;
         }
 
-        // Jika belum pernah digunakan, boleh di-hard delete
-        $aset->delete();
-        return back()->with('success', 'Aset berhasil dihapus secara permanen.');
+        $aset->update([
+            'status_aktif' => $newStatus,
+        ]);
+
+        $statusText = $isAktif ? 'diaktifkan kembali' : 'dinonaktifkan';
+
+        return redirect()->route('admin.aset.index')
+            ->with('success', "Aset {$aset->nama_aset} berhasil {$statusText}.");
     }
 
     public function destroy($id)
@@ -126,5 +130,98 @@ class AsetController extends Controller
 
         return redirect()->route('admin.aset.index')
             ->with('success', 'Aset "' . $aset->nama_aset . '" berhasil dihapus dari master data.');
+    }
+
+    public function show(KategoriAset $kategoriAset)
+    {
+        $kategoriAset->load('asets');
+
+        // Ambil daftar aset yang belum masuk ke kategori ini (baik yang belum berkategori maupun dari kategori lain)
+        $availableAsets = Aset::with('kategori')
+            ->where(function ($q) use ($kategoriAset) {
+                $q->whereNull('kategori_aset_id')
+                    ->orWhere('kategori_aset_id', '!=', $kategoriAset->id);
+            })
+            ->orderByRaw('CASE WHEN kategori_aset_id IS NULL THEN 0 ELSE 1 END')
+            ->get();
+
+        return view('admin.kategori-aset.show', compact('kategoriAset', 'availableAsets'));
+    }
+
+    public function assignAset(Request $request, KategoriAset $kategoriAset)
+    {
+        $asetKeyName = (new Aset)->getKeyName();
+
+        $validated = $request->validate([
+            'aset_ids'   => 'required|array|min:1',
+            'aset_ids.*' => "exists:aset,{$asetKeyName}",
+        ], [
+            'aset_ids.required' => 'Pilih minimal satu aset untuk dimasukkan ke kategori ini.',
+            'aset_ids.min'      => 'Pilih minimal satu aset untuk dimasukkan ke kategori ini.',
+        ]);
+
+        $jumlah = Aset::whereIn($asetKeyName, $validated['aset_ids'])->update([
+            'kategori_aset_id' => $kategoriAset->id,
+        ]);
+
+        return redirect()->route('admin.kategori-aset.show', $kategoriAset)
+            ->with('success', "{$jumlah} aset berhasil dimasukkan ke kategori {$kategoriAset->nama_kategori}.");
+    }
+
+    public function removeAset(KategoriAset $kategoriAset, $asetId)
+    {
+        $aset = Aset::findOrFail($asetId);
+
+        if ((int) $aset->kategori_aset_id === (int) $kategoriAset->id) {
+            $aset->update(['kategori_aset_id' => null]);
+        }
+
+        return redirect()->route('admin.kategori-aset.show', $kategoriAset)
+            ->with('success', 'Aset berhasil dikeluarkan dari kategori ini.');
+    }
+
+    public function log(Request $request, $id)
+    {
+        $aset = Aset::with('kategoriAset')->findOrFail($id);
+        $asetKeyName = $aset->getKeyName();
+        $peminjamanKeyName = (new Peminjaman)->getKeyName();
+
+        $baseQuery = Peminjaman::whereHas('aset', function ($q) use ($aset, $asetKeyName) {
+            $q->where($asetKeyName, $aset->getKey());
+        });
+
+        // Ringkasan statistik khusus aset ini
+        $stats = [
+            'total'    => (clone $baseQuery)->count(),
+            'menunggu' => (clone $baseQuery)->whereIn('status_pengajuan', ['menunggu', 'disetujui'])->count(),
+            'dipinjam' => (clone $baseQuery)->where('status_pengajuan', 'dipinjam')->count(),
+            'selesai'  => (clone $baseQuery)->whereIn('status_pengajuan', ['selesai', 'selesai_catatan'])->count(),
+        ];
+
+        $query = (clone $baseQuery)->with('user');
+
+        // Filter status
+        if ($request->filled('status') && $request->status !== 'semua') {
+            if ($request->status === 'selesai') {
+                $query->whereIn('status_pengajuan', ['selesai', 'selesai_catatan', 'ditolak']);
+            } else {
+                $query->where('status_pengajuan', $request->status);
+            }
+        }
+
+        // Pencarian nama peminjam
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->whereHas('user', function ($u) use ($search) {
+                $u->where('name', 'like', "%{$search}%");
+            });
+        }
+
+        $peminjamans = $query
+            ->orderByDesc($peminjamanKeyName)
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('admin.aset.log', compact('aset', 'peminjamans', 'stats'));
     }
 }

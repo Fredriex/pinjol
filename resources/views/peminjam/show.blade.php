@@ -4,7 +4,7 @@
             <div>
                 <div class="flex items-center gap-2">
                     <span class="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60">
-                        TIKET E-RECEIPT
+                        DETAIL
                     </span>
                     <h2 class="font-bold text-2xl text-gray-900 dark:text-gray-100 tracking-tight">
                         #PMJ-{{ str_pad($peminjaman->id_peminjaman, 5, '0', STR_PAD_LEFT) }}

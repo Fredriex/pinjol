@@ -23,7 +23,7 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
             {{-- Banner Peringatan Integrasi Keuangan --}}
-            <div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-red-500/10 via-amber-500/5 to-transparent dark:from-red-500/15 dark:via-amber-500/10 dark:to-transparent border border-red-200/80 dark:border-red-900/50 p-4 sm:p-5 shadow-sm">
+            <!-- <div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-red-500/10 via-amber-500/5 to-transparent dark:from-red-500/15 dark:via-amber-500/10 dark:to-transparent border border-red-200/80 dark:border-red-900/50 p-4 sm:p-5 shadow-sm">
                 <div class="flex items-start gap-3.5">
                     <div class="shrink-0 flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white shadow-md shadow-red-600/20">
                         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
@@ -39,7 +39,7 @@
                         </p>
                     </div>
                 </div>
-            </div>
+            </div> -->
 
             {{-- Table Card --}}
             <div class="bg-white dark:bg-gray-800/95 rounded-2xl shadow-xl shadow-gray-200/50 dark:shadow-none border border-gray-200/80 dark:border-gray-700/80 overflow-hidden transition-colors">

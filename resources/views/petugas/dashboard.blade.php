@@ -9,12 +9,7 @@
                     Proses verifikasi fisik, serah terima aset, dan inspeksi foto pengembalian barang.
                 </p>
             </div>
-            <div class="flex items-center gap-2">
-                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80">
-                    <span class="h-2 w-2 rounded-full bg-blue-500 animate-pulse"></span>
-                    Gudang Standby
-                </span>
-            </div>
+            
         </div>
     </x-slot>
 

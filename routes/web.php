@@ -10,6 +10,8 @@ use App\Http\Controllers\PimpinanController;
 use App\Http\Controllers\AsetController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\KategoriAsetController;
+use App\Http\Controllers\DashboardController;
 
 Route::get('/', function () {
     return view('auth.login');
@@ -53,6 +55,20 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/aset/{id}', [AsetController::class, 'destroy'])->name('aset.destroy');
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::patch('/users/{id}/toggle-banned', [UserController::class, 'toggleBanned'])->name('users.toggleBanned');
+        Route::resource('kategori-aset', KategoriAsetController::class)->except(['create', 'edit']);
+        Route::patch('kategori-aset/{kategoriAset}/toggle-status', [KategoriAsetController::class, 'toggleStatus'])
+            ->name('kategori-aset.toggle-status');
+        Route::post('kategori-aset/{kategoriAset}/aset', [KategoriAsetController::class, 'assignAset'])
+            ->name('kategori-aset.assign-aset');
+        Route::delete('kategori-aset/{kategoriAset}/aset/{aset}', [KategoriAsetController::class, 'removeAset'])
+            ->name('kategori-aset.remove-aset');
+        Route::get('peminjaman', [DashboardController::class, 'index'])->name('peminjaman.index');
+        Route::get('peminjaman/{peminjaman}', [DashboardController::class, 'show'])->name('peminjaman.show');
+        Route::patch('peminjaman/{peminjaman}/approve', [DashboardController::class, 'approve'])->name('peminjaman.approve');
+        Route::patch('peminjaman/{peminjaman}/reject', [DashboardController::class, 'reject'])->name('peminjaman.reject');
+
+        Route::get('aset/{aset}/log', [AsetController::class, 'log'])->name('aset.log');
+        Route::resource('aset', AsetController::class);
     });
     // ==========================================
     // 2. AREA PETUGAS GUDANG
