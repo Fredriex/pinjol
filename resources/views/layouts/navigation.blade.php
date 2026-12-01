@@ -37,8 +37,11 @@
                     @endif
 
                     @if(auth()->user()->hasRole('Peminjam'))
+                    <x-nav-link :href="route('peminjam.aset.index')" :active="request()->routeIs('peminjam.aset.*')" class="dark:text-gray-300 dark:hover:text-white">
+                        {{ __('Daftar Aset') }}
+                    </x-nav-link>
                     <x-nav-link :href="route('peminjam.dashboard')" :active="request()->routeIs('peminjam.dashboard')" class="dark:text-gray-300 dark:hover:text-white">
-                        {{ __('Pengajuan Peminjaman') }}
+                        {{ __('Histori Peminjaman') }}
                     </x-nav-link>
                     <x-nav-link :href="route('peminjam.pelanggaran')" :active="request()->routeIs('peminjam.pelanggaran')" class="dark:text-gray-300 dark:hover:text-white">
                         {{ __('Pelanggaran Saya') }}

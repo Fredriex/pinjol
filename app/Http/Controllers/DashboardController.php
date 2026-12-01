@@ -73,7 +73,7 @@ class DashboardController extends Controller
                 'start_date'  => $startCarbon->format('Y-m-d'),
                 'end_date'    => $endCarbon->format('Y-m-d'),
                 'time_range'  => $startCarbon->format('H:i') . ' - ' . $endCarbon->format('H:i'),
-                'start_label' => $startCarbon->format('d M Y, H:i'),
+                'start_label' => $startCarbon-dmin>format('d M Y, H:i'),
                 'end_label'   => $endCarbon->format('d M Y, H:i'),
                 'keperluan'   => $item->keperluan ?? $item->tujuan ?? '-',
                 'detail_url'  => route('admin.peminjaman.show', $item->getKey()),

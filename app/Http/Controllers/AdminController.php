@@ -29,7 +29,6 @@ class AdminController extends Controller
     public function approve($id)
     {
         return DB::transaction(function () use ($id) {
-            // TC-12: Gunakan find() agar tidak error 404 jika tiket baru saja dibatalkan peminjam
             $peminjaman = Peminjaman::with(['user'])
                 ->lockForUpdate()
                 ->find($id);
@@ -38,7 +37,6 @@ class AdminController extends Controller
                 return back()->with('error', 'Data pengajuan tidak ditemukan atau baru saja dibatalkan oleh peminjam.');
             }
 
-            // TC-10: Kunci baris ASET agar 2 tiket berbeda untuk barang yang sama tidak bisa di-ACC bersamaan
             $aset = Aset::where('id_aset', $peminjaman->id_aset)
                 ->lockForUpdate()
                 ->first();
@@ -47,7 +45,6 @@ class AdminController extends Controller
                 return back()->with('error', 'Status pengajuan ini sudah berubah (' . $peminjaman->status_pengajuan . ') dan tidak dapat disetujui ulang.');
             }
 
-            // TC-11: Tolak jika jadwal peminjaman sudah kedaluwarsa
             if (Carbon::parse($peminjaman->waktu_selesai)->lessThanOrEqualTo(Carbon::now())) {
                 return back()->with('error', 'Gagal menyetujui: batas waktu selesai peminjaman ini sudah terlewat.');
             }
@@ -56,28 +53,37 @@ class AdminController extends Controller
                 return back()->with('error', 'Gagal menyetujui: aset sedang dinonaktifkan atau dalam kondisi Rusak Berat.');
             }
 
-            // TC-09: Cek apakah barang masih dipinjam atau jadwal bentrok dengan tiket Disetujui lain
-            $sedangDipinjam = Peminjaman::where('id_aset', $peminjaman->id_aset)
+            // =========================================================================
+            // BAGIAN YANG DIPERBARUI: Cek bentrok jadwal + jeda inspeksi 30 menit
+            // (Menggantikan pengecekan $sedangDipinjam & $isBentrok yang lama)
+            // =========================================================================
+            $buffer = 30;
+            $mulaiPengajuan   = Carbon::parse($peminjaman->waktu_mulai);
+            $selesaiPengajuan = Carbon::parse($peminjaman->waktu_selesai);
+
+            $jadwalKonflik = Peminjaman::where('id_aset', $peminjaman->id_aset)
                 ->where('id_peminjaman', '!=', $peminjaman->id_peminjaman)
-                ->where('status_pengajuan', 'Dipinjam')
-                ->exists();
+                ->whereIn('status_pengajuan', ['Disetujui', 'Dipinjam'])
+                ->get()
+                ->first(function ($jadwal) use ($mulaiPengajuan, $selesaiPengajuan, $buffer) {
+                    if ($jadwal->status_pengajuan === 'Dipinjam') {
+                        $blokMulai   = Carbon::now();
+                        $estimasi    = Carbon::parse($jadwal->waktu_selesai)->greaterThan(Carbon::now())
+                            ? Carbon::parse($jadwal->waktu_selesai)
+                            : Carbon::now();
+                        $blokSelesai = $estimasi->copy()->addMinutes($buffer);
+                    } else {
+                        $blokMulai   = Carbon::parse($jadwal->waktu_mulai)->subMinutes($buffer);
+                        $blokSelesai = Carbon::parse($jadwal->waktu_selesai)->addMinutes($buffer);
+                    }
 
-            if ($sedangDipinjam) {
-                return back()->with('error', 'Gagal menyetujui: fisik barang masih berstatus Dipinjam oleh peminjam lain.');
+                    return $mulaiPengajuan->lt($blokSelesai) && $selesaiPengajuan->gt($blokMulai);
+                });
+
+            if ($jadwalKonflik) {
+                return back()->with('error', 'Gagal menyetujui! Jadwal bertabrakan dengan peminjaman lain (termasuk jeda inspeksi 30 menit).');
             }
-
-            $isBentrok = Peminjaman::where('id_aset', $peminjaman->id_aset)
-                ->where('id_peminjaman', '!=', $peminjaman->id_peminjaman)
-                ->where('status_pengajuan', 'Disetujui')
-                ->where(function ($query) use ($peminjaman) {
-                    $query->where('waktu_mulai', '<', $peminjaman->waktu_selesai)
-                          ->where('waktu_selesai', '>', $peminjaman->waktu_mulai);
-                })
-                ->exists();
-
-            if ($isBentrok) {
-                return back()->with('error', 'Gagal menyetujui! Sudah terdapat peminjaman lain yang disetujui pada slot waktu tersebut.');
-            }
+            // =========================================================================
 
             $peminjaman->update([
                 'status_pengajuan'  => 'Disetujui',
@@ -96,7 +102,6 @@ class AdminController extends Controller
     public function reject($id)
     {
         return DB::transaction(function () use ($id) {
-            // TC-12: Tangani secara halus jika tiket baru saja dibatalkan user
             $peminjaman = Peminjaman::with(['aset', 'user'])
                 ->lockForUpdate()
                 ->find($id);

@@ -3,17 +3,17 @@
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-                    {{ __('Dashboard Peminjam') }}
+                    {{ __('Histori Peminjaman') }}
                 </h2>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Pantau status pengajuan peminjaman aset dan fasilitas kamu.</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Hisori peminjaman aset dan fasilitas kamu.</p>
             </div>
-            <a href="{{ route('peminjam.pengajuan.create') }}"
+            <!-- <a href="{{ route('peminjam.pengajuan.create') }}"
                class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 px-4 rounded-lg text-sm shadow-sm shadow-indigo-600/30 transition focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
                 <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                 </svg>
                 Cari & Ajukan Peminjaman
-            </a>
+            </a> -->
         </div>
     </x-slot>
 

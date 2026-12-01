@@ -99,6 +99,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/pengajuan/{id}', [PeminjamController::class, 'show'])->name('pengajuan.show');
         Route::delete('/pengajuan/{id}/cancel', [PeminjamController::class, 'cancel'])->name('pengajuan.cancel');
         Route::get('/pelanggaran-saya', [PeminjamController::class, 'pelanggaran'])->name('pelanggaran');
+        Route::get('/aset', [PeminjamController::class, 'asetIndex'])->name('aset.index');
     });
 
     // ==========================================

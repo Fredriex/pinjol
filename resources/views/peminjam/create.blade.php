@@ -6,7 +6,7 @@
                     {{ __('Form Pengajuan Peminjaman') }}
                 </h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    Pilih aset yang tersedia, tentukan jadwal peminjaman, dan jelaskan keperluan penggunaan.
+                    Sistem otomatis mendeteksi jadwal terpesan dan menyediakan saran slot kosong terdekat.
                 </p>
             </div>
             <a href="{{ route('peminjam.dashboard') }}"
@@ -25,14 +25,26 @@
         $inputErr  = 'border-red-400 dark:border-red-500/80 focus:border-red-500 focus:ring-red-500/20 bg-red-50/30 dark:bg-red-950/10';
         $labelCls  = 'block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5';
 
-        $asetList = $asets->map(function ($aset) use ($asetSedangDipinjamIds) {
+        $asetList = $asets->map(function ($aset) {
+            $jadwals = $aset->peminjaman->map(function ($p) {
+                return [
+                    'id'            => $p->id_peminjaman,
+                    'status'        => $p->status_pengajuan,
+                    'mulai_iso'     => $p->waktu_mulai->format('Y-m-d\TH:i'),
+                    'selesai_iso'   => $p->waktu_selesai->format('Y-m-d\TH:i'),
+                    'mulai_label'   => $p->waktu_mulai->format('d M Y, H:i'),
+                    'selesai_label' => $p->waktu_selesai->format('d M Y, H:i'),
+                    'is_overdue'    => $p->status_pengajuan === 'Dipinjam' && $p->waktu_selesai->isPast(),
+                ];
+            })->values();
+
             return [
                 'id'       => $aset->id_aset,
                 'kode'     => $aset->kode_aset,
                 'nama'     => $aset->nama_aset,
                 'kategori' => $aset->kategori ?? 'Umum',
                 'kondisi'  => $aset->kondisi_saat_ini ?? 'Baik',
-                'dipinjam' => in_array($aset->id_aset, $asetSedangDipinjamIds ?? []),
+                'jadwals'  => $jadwals,
             ];
         })->values();
 
@@ -42,7 +54,6 @@
     <div class="py-8 sm:py-10">
         <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-            {{-- Alert Error dari Controller (Bentrok Jadwal / Akun Diblokir / Tunggakan) --}}
             @if(session('error'))
                 <div class="rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/70 p-4 shadow-sm">
                     <div class="flex items-start gap-3">
@@ -59,7 +70,7 @@
                 </div>
             @endif
 
-            {{-- Info SLA Banner --}}
+            {{-- Info SLA & Jeda Otomatis --}}
             <div class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-500/10 via-blue-500/5 to-transparent dark:from-indigo-500/15 dark:via-blue-500/10 dark:to-transparent border border-indigo-100 dark:border-indigo-900/50 p-4 sm:p-5 shadow-sm">
                 <div class="flex items-start gap-3.5">
                     <div class="shrink-0 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shadow-indigo-600/20">
@@ -69,10 +80,10 @@
                     </div>
                     <div>
                         <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-300">
-                            Jaminan Layanan Verifikasi (SLA)
+                            Penjadwalan Otomatis & Jeda Gudang ({{ $bufferMenit ?? 30 }} Menit)
                         </h4>
                         <p class="text-xs leading-relaxed text-gray-600 dark:text-gray-300 mt-0.5">
-                            Pengajuan diproses Admin Sarpras maksimal <strong class="text-indigo-700 dark:text-indigo-300 font-semibold">24 Jam Kerja</strong>. Pastikan barang dikembalikan tepat waktu agar terhindar dari catatan pelanggaran.
+                            Aset yang sudah dipesan untuk tanggal tertentu tetap bisa Anda pinjam di tanggal/jam lain yang kosong dengan jeda otomatis <strong class="text-indigo-700 dark:text-indigo-300">{{ $bufferMenit ?? 30 }} menit</strong> untuk inspeksi gudang.
                         </p>
                     </div>
                 </div>
@@ -83,6 +94,7 @@
                 <form action="{{ route('peminjam.pengajuan.store') }}" method="POST"
                       x-data="formPeminjaman({
                           asets: @js($asetList),
+                          bufferMenit: {{ $bufferMenit ?? 30 }},
                           initialId: '{{ old('id_aset', request('id_aset', '')) }}',
                           initialMulai: '{{ old('waktu_mulai', '') }}',
                           initialSelesai: '{{ old('waktu_selesai', '') }}',
@@ -96,106 +108,85 @@
                     {{-- SECTION 01: PILIH FASILITAS / BARANG INVENTARIS           --}}
                     {{-- ========================================================= --}}
                     <div class="p-6 sm:p-7 space-y-5">
-                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                            <div class="flex items-center gap-2.5">
-                                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 text-xs font-extrabold border border-indigo-100 dark:border-indigo-800/60">
-                                    01
-                                </span>
-                                <div>
-                                    <h3 class="text-sm font-bold text-gray-900 dark:text-gray-100">
-                                        Pilih Fasilitas / Barang Inventaris
-                                    </h3>
-                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                        Klik salah satu kartu aset yang berstatus <span class="font-semibold text-emerald-600 dark:text-emerald-400">Tersedia</span> di bawah ini.
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div class="flex items-center gap-2 text-[11px] font-semibold">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">
-                                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                                    <span x-text="totalTersedia + ' Tersedia'"></span>
-                                </span>
-                                <span x-show="totalDipinjam > 0" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-800/60">
-                                    <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-                                    <span x-text="totalDipinjam + ' Dipinjam'"></span>
-                                </span>
+                        <div class="flex items-center gap-2.5">
+                            <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 text-xs font-extrabold border border-indigo-100 dark:border-indigo-800/60">
+                                01
+                            </span>
+                            <div>
+                                <h3 class="text-sm font-bold text-gray-900 dark:text-gray-100">
+                                    Pilih Fasilitas / Barang Inventaris
+                                </h3>
+                                <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                                    Klik kartu aset untuk melihat slot jadwal yang sudah terisi dan memilih waktu pinjam.
+                                </p>
                             </div>
                         </div>
 
-                        {{-- Peringatan jika ID dari URL ternyata sedang dipinjam --}}
-                        <div x-show="blockedPreselectNotice" x-cloak
-                             class="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
-                            <svg class="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" viewBox="0 0 20 20" fill="currentColor">
-                                <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
-                            </svg>
-                            <span>Aset yang Anda pilih sebelumnya sedang dipinjam dan belum kembali ke gudang. Silakan pilih aset lain yang tersedia.</span>
-                        </div>
-
-                        {{-- Panel Highlight Aset Terpilih --}}
+                        {{-- Panel Highlight Aset Terpilih + Daftar Slot Terpesan --}}
                         <template x-if="selectedAset">
-                            <div class="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border-2 border-indigo-500/70 dark:border-indigo-500/60 p-4 transition-all">
+                            <div class="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border-2 border-indigo-500/70 p-4 space-y-3.5 transition-all">
                                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div class="flex items-start gap-3.5">
-                                        <div class="shrink-0 flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
+                                    <div>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Aset Dipilih</span>
+                                            <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 border border-indigo-200/80 dark:border-indigo-800"
+                                                  x-text="selectedAset.kode"></span>
+                                            <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300"
+                                                  x-text="selectedAset.kategori"></span>
                                         </div>
-                                        <div>
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Aset Dipilih</span>
-                                                <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 border border-indigo-200/80 dark:border-indigo-800"
-                                                      x-text="selectedAset.kode"></span>
-                                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300"
-                                                      x-text="selectedAset.kategori"></span>
-                                            </div>
-                                            <h4 class="text-base font-extrabold text-gray-900 dark:text-gray-100 mt-1" x-text="selectedAset.nama"></h4>
-                                            <p class="text-xs text-gray-600 dark:text-gray-300 mt-0.5 flex items-center gap-1.5">
-                                                <span>Kondisi Fisik:</span>
-                                                <span class="font-bold"
-                                                      :class="selectedAset.kondisi === 'Baik' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
-                                                      x-text="selectedAset.kondisi"></span>
-                                            </p>
-                                        </div>
+                                        <h4 class="text-base font-extrabold text-gray-900 dark:text-gray-100 mt-1" x-text="selectedAset.nama"></h4>
+                                        <p class="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
+                                            Kondisi Fisik: <strong class="text-emerald-600 dark:text-emerald-400" x-text="selectedAset.kondisi"></strong>
+                                        </p>
                                     </div>
 
-                                    <button type="button"
-                                            @click="selectedId = ''"
-                                            class="self-start sm:self-center text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-200 bg-white dark:bg-gray-900 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 shadow-2xs transition">
-                                        Batal Pilih
+                                    <button type="button" @click="selectedId = ''"
+                                            class="self-start sm:self-center text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-white dark:bg-gray-900 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800">
+                                        Ganti Aset
                                     </button>
+                                </div>
+
+                                {{-- Daftar Slot Jadwal yang Sudah Terisi pada Aset Ini --}}
+                                <div class="pt-3 border-t border-indigo-200/70 dark:border-indigo-800/60">
+                                    <p class="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-2">
+                                        Jadwal Terpesan pada Aset Ini:
+                                    </p>
+
+                                    <template x-if="selectedAset.jadwals.length === 0">
+                                        <p class="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+                                            Belum ada jadwal terpesan — seluruh tanggal dan jam saat ini kosong.
+                                        </p>
+                                    </template>
+
+                                    <div x-show="selectedAset.jadwals.length > 0" class="flex flex-wrap gap-2">
+                                        <template x-for="j in selectedAset.jadwals" :key="j.id">
+                                            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs bg-white dark:bg-gray-900 border border-amber-200 dark:border-amber-800/70 text-gray-700 dark:text-gray-200">
+                                                <span class="h-2 w-2 rounded-full"
+                                                      :class="j.status === 'Dipinjam' ? 'bg-blue-500' : 'bg-amber-500'"></span>
+                                                <span class="font-semibold" x-text="j.mulai_label + ' – ' + j.selesai_label"></span>
+                                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                                                      x-text="j.is_overdue ? 'Dipinjam (Terlambat)' : j.status"></span>
+                                            </div>
+                                        </template>
+                                    </div>
                                 </div>
                             </div>
                         </template>
 
-                        {{-- Toolbar Pencarian & Filter Kategori --}}
+                        {{-- Pencarian & Filter Kategori --}}
                         <div class="space-y-3">
-                            <div class="flex flex-col sm:flex-row gap-2.5">
-                                <div class="relative flex-1">
-                                    <svg class="h-4 w-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-                                    </svg>
-                                    <input type="text"
-                                           x-model="search"
-                                           placeholder="Cari nama barang atau kode aset (misal: Proyektor, LPT-01)..."
-                                           class="{{ $inputBase }} {{ $inputOk }} pl-10">
-                                </div>
+                            <input type="text"
+                                   x-model="search"
+                                   placeholder="Cari nama barang atau kode aset..."
+                                   class="{{ $inputBase }} {{ $inputOk }}">
 
-                                <label class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700/80 bg-gray-50 dark:bg-gray-900/80 text-xs font-semibold text-gray-700 dark:text-gray-300 cursor-pointer select-none">
-                                    <input type="checkbox" x-model="onlyAvailable" class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
-                                    <span>Hanya yang tersedia</span>
-                                </label>
-                            </div>
-
-                            {{-- Pills Filter Kategori --}}
                             <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
                                 <template x-for="kat in kategoris" :key="kat">
                                     <button type="button"
                                             @click="selectedKategori = kat"
                                             :class="selectedKategori === kat
-                                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                                : 'bg-gray-100 dark:bg-gray-900/70 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-200/70 dark:hover:bg-gray-800'"
+                                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                                : 'bg-gray-100 dark:bg-gray-900/70 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'"
                                             class="px-3 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap transition"
                                             x-text="kat">
                                     </button>
@@ -203,85 +194,47 @@
                             </div>
                         </div>
 
-                        {{-- Grid Kartu Aset --}}
-                        <div class="max-h-80 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {{-- Grid Kartu Aset (Semua Aset Aktif Dapat Dipilih) --}}
+                        <div class="max-h-72 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <template x-for="aset in filteredAsets" :key="aset.id">
-                                <div @click="!aset.dipinjam && (selectedId = String(aset.id))"
-                                     :class="{
-                                         'border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30': String(selectedId) === String(aset.id),
-                                         'border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-900/50 hover:border-indigo-400 dark:hover:border-indigo-500 cursor-pointer': !aset.dipinjam && String(selectedId) !== String(aset.id),
-                                         'border-gray-200/70 dark:border-gray-800 bg-gray-50/80 dark:bg-gray-900/30 opacity-65 cursor-not-allowed': aset.dipinjam
-                                     }"
-                                     class="relative rounded-xl border p-3.5 transition-all duration-150 flex flex-col justify-between gap-2.5">
+                                <div @click="selectedId = String(aset.id)"
+                                     :class="String(selectedId) === String(aset.id)
+                                         ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30'
+                                         : 'border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-900/50 hover:border-indigo-400 cursor-pointer'"
+                                     class="rounded-xl border p-3.5 transition-all flex flex-col justify-between gap-2 cursor-pointer">
 
-                                    {{-- Baris Atas: Kode & Status Badge --}}
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200/80 dark:border-gray-700"
+                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
                                               x-text="aset.kode"></span>
 
-                                        <template x-if="aset.dipinjam">
-                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                                                <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-                                                Sedang Dipinjam
-                                            </span>
-                                        </template>
+                                        <span x-show="aset.jadwals.length === 0"
+                                              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300">
+                                            Kosong Sepenuhnya
+                                        </span>
 
-                                        <template x-if="!aset.dipinjam">
-                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                                                Tersedia
-                                            </span>
-                                        </template>
+                                        <span x-show="aset.jadwals.length > 0"
+                                              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300"
+                                              x-text="aset.jadwals.length + ' Slot Terjadwal'">
+                                        </span>
                                     </div>
 
-                                    {{-- Baris Tengah: Nama Aset --}}
                                     <div>
-                                        <h4 class="text-sm font-bold text-gray-900 dark:text-gray-100 leading-snug" x-text="aset.nama"></h4>
-                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5" x-text="'Kategori: ' + aset.kategori"></p>
-                                    </div>
-
-                                    {{-- Baris Bawah: Kondisi Fisik & Indikator Terpilih --}}
-                                    <div class="pt-2 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px]">
-                                        <span class="text-gray-500 dark:text-gray-400">
-                                            Kondisi:
-                                            <strong :class="aset.kondisi === 'Baik' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
-                                                    x-text="aset.kondisi"></strong>
-                                        </span>
-
-                                        <span x-show="aset.dipinjam" class="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                                            Belum kembali ke gudang
-                                        </span>
-
-                                        <span x-show="!aset.dipinjam && String(selectedId) === String(aset.id)"
-                                              class="inline-flex items-center gap-1 font-bold text-indigo-600 dark:text-indigo-400">
-                                            <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                                                <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />
-                                            </svg>
-                                            Terpilih
-                                        </span>
+                                        <h4 class="text-sm font-bold text-gray-900 dark:text-gray-100" x-text="aset.nama"></h4>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400" x-text="aset.kategori + ' • Kondisi: ' + aset.kondisi"></p>
                                     </div>
                                 </div>
                             </template>
-
-                            {{-- State Kosong Saat Filter Tidak Cocok --}}
-                            <div x-show="filteredAsets.length === 0" x-cloak
-                                 class="col-span-full py-8 text-center rounded-xl border border-dashed border-gray-300 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
-                                Tidak ada aset yang sesuai dengan kata kunci atau filter kategori tersebut.
-                            </div>
                         </div>
 
                         @error('id_aset')
-                            <p class="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                                <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd"/></svg>
-                                {{ $message }}
-                            </p>
+                            <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
                         @enderror
                     </div>
 
                     <div class="border-t border-gray-100 dark:border-gray-700/60"></div>
 
                     {{-- ========================================================= --}}
-                    {{-- SECTION 02: WAKTU & DURASI PEMINJAMAN                     --}}
+                    {{-- SECTION 02: WAKTU & DETEKSI BENTROK OTOMATIS              --}}
                     {{-- ========================================================= --}}
                     <div class="p-6 sm:p-7 space-y-4">
                         <div class="flex items-center gap-2.5">
@@ -293,7 +246,7 @@
                                     Waktu & Durasi Peminjaman
                                 </h3>
                                 <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                    Tentukan tanggal dan jam pengambilan serta rencana pengembalian barang.
+                                    Sistem akan memeriksa tabrakan jadwal secara otomatis saat Anda memilih waktu.
                                 </p>
                             </div>
                         </div>
@@ -324,35 +277,50 @@
                             </div>
                         </div>
 
-                        {{-- Indikator Kalkulasi Durasi Real-time --}}
-                        <div x-show="waktuMulai && waktuSelesai" x-cloak>
-                            <div x-show="!isWaktuValid"
-                                 class="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 px-3.5 py-2.5 text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-2">
-                                <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-                                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd"/>
-                                </svg>
-                                <span>Waktu pengembalian harus lebih akhir daripada waktu mulai peminjaman.</span>
-                            </div>
+                        {{-- Banner Deteksi Bentrok Real-Time + Tombol Auto-Reschedule --}}
+                        <div x-show="waktuMulai && waktuSelesai && isWaktuValid && selectedAset" x-cloak>
+                            <template x-if="konflikTerdeteksi">
+                                <div class="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 p-4 space-y-3">
+                                    <div class="text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                                        <p class="font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                                            Jadwal Pilihan Anda Bertabrakan
+                                        </p>
+                                        <p>
+                                            Slot waktu ini beririsan dengan jadwal <strong x-text="konflikTerdeteksi.mulai_label + ' – ' + konflikTerdeteksi.selesai_label"></strong> (termasuk jeda inspeksi <span x-text="bufferMenit"></span> menit).
+                                        </p>
+                                    </div>
 
-                            <div x-show="isWaktuValid"
-                                 class="rounded-xl bg-gray-50 dark:bg-gray-900/70 border border-gray-200/80 dark:border-gray-700/80 px-3.5 py-2.5 text-xs text-gray-700 dark:text-gray-300 flex items-center justify-between">
-                                <span class="flex items-center gap-2">
-                                    <svg class="h-4 w-4 text-indigo-600 dark:text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                    <span>Estimasi Durasi Peminjaman:</span>
-                                </span>
-                                <span class="font-bold text-indigo-600 dark:text-indigo-400" x-text="durasiText"></span>
-                            </div>
+                                    <template x-if="saranSlot">
+                                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-amber-200/80 dark:border-amber-800/70">
+                                            <div class="text-xs text-amber-900 dark:text-amber-100">
+                                                <span class="block text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Saran Slot Kosong Terdekat (Durasi Sama):</span>
+                                                <strong x-text="saranSlot.label"></strong>
+                                            </div>
+                                            <button type="button"
+                                                    @click="terapkanSaranSlot()"
+                                                    class="inline-flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-xs transition">
+                                                Gunakan Slot Kosong Ini
+                                            </button>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+
+                            <template x-if="!konflikTerdeteksi">
+                                <div class="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
+                                    <span class="font-semibold">Slot jadwal tersedia dan tidak bentrok dengan antrean lain.</span>
+                                    <span class="font-bold text-emerald-700 dark:text-emerald-300" x-text="'Durasi: ' + durasiText"></span>
+                                </div>
+                            </template>
                         </div>
                     </div>
 
                     <div class="border-t border-gray-100 dark:border-gray-700/60"></div>
 
                     {{-- ========================================================= --}}
-                    {{-- SECTION 03: TUJUAN & RINGKASAN PENGAJUAN                  --}}
+                    {{-- SECTION 03: TUJUAN PENGGUNAAN                             --}}
                     {{-- ========================================================= --}}
-                    <div class="p-6 sm:p-7 space-y-5">
+                    <div class="p-6 sm:p-7 space-y-4">
                         <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2.5">
                                 <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 text-xs font-extrabold border border-indigo-100 dark:border-indigo-800/60">
@@ -369,29 +337,11 @@
                         <div>
                             <textarea id="tujuan_penggunaan" name="tujuan_penggunaan" rows="3" maxlength="255" required
                                       x-on:input="count = $event.target.value.length"
-                                      placeholder="Tuliskan alasan peminjaman secara jelas (misal: Kegiatan Seminar Himpunan / Praktikum Lab / Rapat Organisasi)..."
+                                      placeholder="Tuliskan alasan peminjaman secara jelas..."
                                       class="{{ $inputBase }} resize-y {{ $errors->has('tujuan_penggunaan') ? $inputErr : $inputOk }}">{{ old('tujuan_penggunaan') }}</textarea>
-                            <p class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                                * Jelaskan nama kegiatan dan lokasi penggunaan agar mempermudah verifikasi Admin.
-                            </p>
                             @error('tujuan_penggunaan')
                                 <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
                             @enderror
-                        </div>
-
-                        {{-- Ringkasan Singkat Sebelum Submit --}}
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-700/80 p-4 text-xs space-y-1.5">
-                            <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 block">Ringkasan Pengajuan</span>
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <span class="text-gray-600 dark:text-gray-300">
-                                    Barang:
-                                    <strong class="text-gray-900 dark:text-gray-100"
-                                            x-text="selectedAset ? '[' + selectedAset.kode + '] ' + selectedAset.nama : 'Belum dipilih'"></strong>
-                                </span>
-                                <span class="text-gray-600 dark:text-gray-300" x-show="isWaktuValid">
-                                    Durasi: <strong class="text-indigo-600 dark:text-indigo-400" x-text="durasiText"></strong>
-                                </span>
-                            </div>
                         </div>
                     </div>
 
@@ -399,20 +349,13 @@
                     <div class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 bg-gray-50/80 dark:bg-gray-900/60 border-t border-gray-100 dark:border-gray-700/80">
                         <a href="{{ route('peminjam.dashboard') }}"
                            class="inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition py-2 px-3 rounded-lg">
-                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                            </svg>
                             Batal
                         </a>
 
                         <button type="submit"
-                                :disabled="loading || !selectedId || (waktuMulai && waktuSelesai && !isWaktuValid)"
-                                class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 px-6 rounded-xl text-sm shadow-md shadow-indigo-600/25 transition-all duration-200 active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800">
-                            <svg x-show="loading" x-cloak class="h-4 w-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-                            </svg>
-                            <span x-text="loading ? 'Memproses Pengajuan...' : (!selectedId ? 'Pilih Aset Terlebih Dahulu' : 'Kirim Pengajuan Peminjaman')">
+                                :disabled="loading || !selectedId || !isWaktuValid || Boolean(konflikTerdeteksi)"
+                                class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 px-6 rounded-xl text-sm shadow-md shadow-indigo-600/25 transition-all">
+                            <span x-text="loading ? 'Memproses Pengajuan...' : (konflikTerdeteksi ? 'Jadwal Bentrok — Pilih Slot Lain' : 'Kirim Pengajuan Peminjaman')">
                                 Kirim Pengajuan Peminjaman
                             </span>
                         </button>
@@ -424,40 +367,21 @@
     </div>
 
     <script>
-        function formPeminjaman({ asets, initialId, initialMulai, initialSelesai, initialCount }) {
+        function formPeminjaman({ asets, bufferMenit, initialId, initialMulai, initialSelesai, initialCount }) {
             return {
                 asets: asets || [],
+                bufferMenit: bufferMenit || 30,
                 selectedId: initialId || '',
                 search: '',
                 selectedKategori: 'Semua',
-                onlyAvailable: false,
                 waktuMulai: initialMulai || '',
                 waktuSelesai: initialSelesai || '',
                 count: initialCount || 0,
                 loading: false,
-                blockedPreselectNotice: false,
-
-                init() {
-                    if (this.selectedId) {
-                        const found = this.asets.find(a => String(a.id) === String(this.selectedId));
-                        if (!found || found.dipinjam) {
-                            this.selectedId = '';
-                            this.blockedPreselectNotice = true;
-                        }
-                    }
-                },
 
                 get kategoris() {
                     const unique = [...new Set(this.asets.map(a => a.kategori))];
                     return ['Semua', ...unique];
-                },
-
-                get totalTersedia() {
-                    return this.asets.filter(a => !a.dipinjam).length;
-                },
-
-                get totalDipinjam() {
-                    return this.asets.filter(a => a.dipinjam).length;
                 },
 
                 get selectedAset() {
@@ -469,8 +393,7 @@
                     return this.asets.filter(a => {
                         const matchSearch = !q || a.nama.toLowerCase().includes(q) || a.kode.toLowerCase().includes(q);
                         const matchKat = this.selectedKategori === 'Semua' || a.kategori === this.selectedKategori;
-                        const matchAvail = !this.onlyAvailable || !a.dipinjam;
-                        return matchSearch && matchKat && matchAvail;
+                        return matchSearch && matchKat;
                     });
                 },
 
@@ -486,12 +409,85 @@
                     const hari = Math.floor(totalMenit / 1440);
                     const jam = Math.floor((totalMenit % 1440) / 60);
                     const menit = totalMenit % 60;
-
                     const parts = [];
                     if (hari > 0) parts.push(`${hari} hari`);
                     if (jam > 0) parts.push(`${jam} jam`);
                     if (menit > 0) parts.push(`${menit} menit`);
                     return parts.join(' ') || '0 menit';
+                },
+
+                get blockedIntervals() {
+                    if (!this.selectedAset) return [];
+                    const bufferMs = this.bufferMenit * 60000;
+                    const nowMs = Date.now();
+
+                    return this.selectedAset.jadwals.map(j => {
+                        if (j.status === 'Dipinjam') {
+                            const selesaiMs = Math.max(new Date(j.selesai_iso).getTime(), nowMs);
+                            return {
+                                ...j,
+                                effStart: nowMs,
+                                effEnd: selesaiMs + bufferMs,
+                            };
+                        }
+                        return {
+                            ...j,
+                            effStart: new Date(j.mulai_iso).getTime() - bufferMs,
+                            effEnd: new Date(j.selesai_iso).getTime() + bufferMs,
+                        };
+                    }).sort((a, b) => a.effStart - b.effStart);
+                },
+
+                get konflikTerdeteksi() {
+                    if (!this.isWaktuValid || !this.selectedAset) return null;
+                    const reqStart = new Date(this.waktuMulai).getTime();
+                    const reqEnd   = new Date(this.waktuSelesai).getTime();
+
+                    return this.blockedIntervals.find(iv => reqStart < iv.effEnd && reqEnd > iv.effStart) || null;
+                },
+
+                get saranSlot() {
+                    if (!this.konflikTerdeteksi || !this.isWaktuValid) return null;
+                    const reqStart = new Date(this.waktuMulai).getTime();
+                    const reqEnd   = new Date(this.waktuSelesai).getTime();
+                    const durasiMs = reqEnd - reqStart;
+
+                    let candStart = Math.max(reqStart, Date.now() + 5 * 60000);
+
+                    for (const iv of this.blockedIntervals) {
+                        if (candStart + durasiMs <= iv.effStart) {
+                            break;
+                        }
+                        if (candStart < iv.effEnd && candStart + durasiMs > iv.effStart) {
+                            candStart = iv.effEnd;
+                        }
+                    }
+
+                    const candEnd = candStart + durasiMs;
+                    const startDate = new Date(candStart);
+                    const endDate   = new Date(candEnd);
+
+                    return {
+                        mulaiIso: this.toLocalInput(startDate),
+                        selesaiIso: this.toLocalInput(endDate),
+                        label: `${this.formatDisplay(startDate)} – ${this.formatDisplay(endDate)}`,
+                    };
+                },
+
+                terapkanSaranSlot() {
+                    if (!this.saranSlot) return;
+                    this.waktuMulai   = this.saranSlot.mulaiIso;
+                    this.waktuSelesai = this.saranSlot.selesaiIso;
+                },
+
+                toLocalInput(d) {
+                    const pad = n => String(n).padStart(2, '0');
+                    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                },
+
+                formatDisplay(d) {
+                    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+                        + ', ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
                 }
             };
         }
