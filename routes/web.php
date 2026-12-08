@@ -12,9 +12,12 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\KategoriAsetController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\PengaturanController;
 
 Route::get('/', function () {
-    return view('auth.login');
+    return Auth::check()
+        ? redirect()->route('dashboard')
+        : view('auth.login');
 });
 
 // Route terproteksi (Harus Login)
@@ -26,13 +29,14 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
     // Redirection Dashboard Utama berdasarkan Role
+    // Redirection Dashboard Utama berdasarkan Role
     Route::get('/dashboard', function () {
-        $role = Auth::user()->role;
+        $role = strtolower(trim((string) Auth::user()->role));
 
         return match ($role) {
-            'Admin'    => redirect()->route('admin.dashboard'),
-            'Petugas'  => redirect()->route('petugas.dashboard'),
-            'Pimpinan' => redirect()->route('pimpinan.dashboard'),
+            'admin'    => redirect()->route('admin.dashboard'),
+            'petugas'  => redirect()->route('petugas.dashboard'),
+            'pimpinan' => redirect()->route('pimpinan.dashboard'),
             default    => redirect()->route('peminjam.dashboard'),
         };
     })->name('dashboard');
@@ -69,6 +73,9 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('aset/{aset}/log', [AsetController::class, 'log'])->name('aset.log');
         Route::resource('aset', AsetController::class);
+
+        Route::get('/pengaturan', [PengaturanController::class, 'index'])->name('pengaturan.index');
+        Route::put('/pengaturan/jam-operasional', [PengaturanController::class, 'updateJamOperasional'])->name('pengaturan.jam-operasional.update');
     });
     // ==========================================
     // 2. AREA PETUGAS GUDANG

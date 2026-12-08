@@ -22,10 +22,11 @@ class RoleMiddleware
         }
 
         $user = Auth::user();
+        $userRole = strtolower(trim((string) $user->role));
+        $allowedRoles = array_map(fn ($r) => strtolower(trim((string) $r)), $roles);
 
         // 2. Cek apakah role pengguna ada di dalam daftar role yang diperbolehkan
-        if (!in_array($user->role, $roles)) {
-            // Jika tidak punya akses, tampilkan error 403 (Forbidden)
+        if (!in_array($userRole, $allowedRoles, true)) {
             abort(403, 'Anda tidak memiliki hak akses ke halaman ini.');
         }
 

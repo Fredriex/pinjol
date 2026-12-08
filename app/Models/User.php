@@ -28,11 +28,14 @@ class User extends Authenticatable
 
     public function hasRole(string $role): bool
     {
-        return $this->role === $role;
+        return strcasecmp(trim((string) $this->role), trim($role)) === 0;
     }
 
     public function hasAnyRole(array $roles): bool
     {
-        return in_array($this->role, $roles);
+        $userRole = strtolower(trim((string) $this->role));
+        $normalized = array_map(fn ($r) => strtolower(trim((string) $r)), $roles);
+
+        return in_array($userRole, $normalized, true);
     }
 }
