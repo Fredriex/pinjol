@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Aset;
 use App\Models\Peminjaman;
 use App\Models\Pelanggaran;
+use App\Services\JadwalPeminjamanService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -22,19 +23,13 @@ class PeminjamController extends Controller
         return view('peminjam.dashboard', compact('riwayat'));
     }
 
-    // Konstanta jeda operasional gudang antar peminjaman (menit)
-    private const BUFFER_MENIT = 30;
-
     // Halaman Form Cek Ketersediaan & Pengajuan
     public function create(Request $request)
     {
-        // 1. Otomatis bebaskan slot dari pengajuan 'Menunggu' yang melewati batas SLA 24 jam
-        Peminjaman::where('status_pengajuan', 'Menunggu')
-            ->whereNotNull('batas_sla_admin')
-            ->where('batas_sla_admin', '<', Carbon::now())
-            ->update(['status_pengajuan' => 'Ditolak']);
+        // 1. Otomatis bebaskan slot kedaluwarsa (SLA 24 jam & No-Show 60 menit)
+        JadwalPeminjamanService::bersihkanJadwalKedaluwarsa();
 
-        // 2. Ambil aset aktif & layak pakai beserta jadwal aktifnya (Dipinjam, Disetujui, Menunggu)
+        // 2. Ambil aset aktif & layak pakai beserta jadwal aktifnya
         $asets = Aset::with([
                 'peminjaman' => function ($query) {
                     $query->whereIn('status_pengajuan', ['Dipinjam', 'Disetujui', 'Menunggu'])
@@ -50,9 +45,12 @@ class PeminjamController extends Controller
             ->orderBy('nama_aset', 'asc')
             ->get();
 
+        $config = JadwalPeminjamanService::getConfigForView(Auth::user()->id_user);
+
         return view('peminjam.create', [
             'asets'       => $asets,
-            'bufferMenit' => self::BUFFER_MENIT,
+            'bufferMenit' => $config['bufferMenit'],
+            'jadwalConfig'=> $config,
         ]);
     }
 
@@ -75,6 +73,15 @@ class PeminjamController extends Controller
             return back()->withInput()->with('error', 'Anda masih memiliki barang pinjaman yang melewati batas waktu pengembalian. Kembalikan terlebih dahulu sebelum mengajukan peminjaman baru.');
         }
 
+        // Bersihkan antrean kedaluwarsa (SLA & No-Show) sebelum cek kuota & bentrok
+        JadwalPeminjamanService::bersihkanJadwalKedaluwarsa();
+
+        // Cek kuota transaksi aktif user
+        $kuotaTerpakai = JadwalPeminjamanService::hitungKuotaAktifUser($user->id_user);
+        if ($kuotaTerpakai >= JadwalPeminjamanService::MAKS_KUOTA_AKTIF) {
+            return back()->withInput()->with('error', 'Kuota pengajuan aktif Anda sudah penuh (maksimal ' . JadwalPeminjamanService::MAKS_KUOTA_AKTIF . ' transaksi aktif sekaligus).');
+        }
+
         $request->validate([
             'id_aset'           => 'required|exists:aset,id_aset',
             'waktu_mulai'       => 'required|date|after:now',
@@ -82,15 +89,15 @@ class PeminjamController extends Controller
             'tujuan_penggunaan' => 'required|string|max:255',
         ]);
 
-        // Otomatis bersihkan antrean 'Menunggu' yang sudah lewat SLA sebelum cek bentrok
-        Peminjaman::where('status_pengajuan', 'Menunggu')
-            ->whereNotNull('batas_sla_admin')
-            ->where('batas_sla_admin', '<', Carbon::now())
-            ->update(['status_pengajuan' => 'Ditolak']);
-
         $mulaiBaru   = Carbon::parse($request->waktu_mulai);
         $selesaiBaru = Carbon::parse($request->waktu_selesai);
-        $buffer      = self::BUFFER_MENIT;
+
+        // Validasi jam operasional gudang, horizon 14 hari, dan durasi maksimal
+        if ($pesanAturan = JadwalPeminjamanService::validasiAturanWaktu($mulaiBaru, $selesaiBaru)) {
+            return back()->withInput()->with('error', $pesanAturan);
+        }
+
+        $buffer = JadwalPeminjamanService::bufferMenit();
 
         return DB::transaction(function () use ($request, $user, $mulaiBaru, $selesaiBaru, $buffer) {
             // Kunci baris aset untuk mencegah race condition
@@ -104,29 +111,16 @@ class PeminjamController extends Controller
                 ]);
             }
 
-            // Ambil semua jadwal aktif aset ini dan cek irisan waktu + buffer 30 menit
-            $jadwalAktif = Peminjaman::where('id_aset', $aset->id_aset)
-                ->whereIn('status_pengajuan', ['Menunggu', 'Disetujui', 'Dipinjam'])
-                ->get();
+            // Cek bentrok jadwal + buffer time via JadwalPeminjamanService
+            $bentrok = JadwalPeminjamanService::cekBentrokAset($aset->id_aset, $mulaiBaru, $selesaiBaru);
 
-            foreach ($jadwalAktif as $jadwal) {
-                if ($jadwal->status_pengajuan === 'Dipinjam') {
-                    // Jika fisik barang sedang dibawa, terkunci dari sekarang s/d estimasi kembali + buffer
-                    $blokMulai   = Carbon::now();
-                    $estimasiKembali = $jadwal->waktu_selesai->greaterThan(Carbon::now())
-                        ? $jadwal->waktu_selesai
-                        : Carbon::now();
-                    $blokSelesai = $estimasiKembali->copy()->addMinutes($buffer);
-                } else {
-                    // Untuk status Menunggu / Disetujui, kunci hanya pada slot tanggalnya +- buffer
-                    $blokMulai   = $jadwal->waktu_mulai->copy()->subMinutes($buffer);
-                    $blokSelesai = $jadwal->waktu_selesai->copy()->addMinutes($buffer);
-                }
+            if ($bentrok !== null) {
+                $rekomendasi = JadwalPeminjamanService::buatRekomendasiCerdas($aset, $mulaiBaru, $selesaiBaru);
 
-                if ($mulaiBaru->lt($blokSelesai) && $selesaiBaru->gt($blokMulai)) {
-                    $infoSlot = $jadwal->waktu_mulai->format('d M Y H:i') . ' – ' . $jadwal->waktu_selesai->format('d M Y H:i');
-                    return back()->withInput()->with('error', "Jadwal bertabrakan dengan peminjaman lain ({$infoSlot}, termasuk jeda inspeksi gudang {$buffer} menit). Silakan pilih jam lain.");
-                }
+                return back()
+                    ->withInput()
+                    ->with('error', "Jadwal bertabrakan dengan peminjaman lain ({$bentrok['info_slot']}, termasuk jeda inspeksi gudang {$buffer} menit). Pilih salah satu rekomendasi alternatif di bawah atau atur ulang jadwal Anda.")
+                    ->with('rekomendasi_jadwal', $rekomendasi);
             }
 
             $waktuPengajuan = Carbon::now();
@@ -182,11 +176,7 @@ class PeminjamController extends Controller
     // Halaman Daftar & Status Seluruh Aset
     public function asetIndex()
     {
-        // Otomatis bebaskan jadwal dari pengajuan 'Menunggu' yang melewati batas SLA 24 jam
-        Peminjaman::where('status_pengajuan', 'Menunggu')
-            ->whereNotNull('batas_sla_admin')
-            ->where('batas_sla_admin', '<', Carbon::now())
-            ->update(['status_pengajuan' => 'Ditolak']);
+        JadwalPeminjamanService::bersihkanJadwalKedaluwarsa();
 
         $asets = Aset::with([
                 'peminjaman' => function ($query) {
@@ -204,7 +194,7 @@ class PeminjamController extends Controller
 
         return view('peminjam.aset', [
             'asets'       => $asets,
-            'bufferMenit' => self::BUFFER_MENIT,
+            'bufferMenit' => JadwalPeminjamanService::bufferMenit(),
         ]);
     }
 }

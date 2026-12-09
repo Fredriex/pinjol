@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::table('aset', function (Blueprint $table) {
             $table->foreignId('kategori_aset_id')
                   ->nullable()
-                  ->constrained('kategori_asets', 'id_aset', 'fk_aset_kategori')
+                  ->constrained('kategori_asets', 'id', 'fk_aset_kategori')
                   ->nullOnDelete();
         });
     }

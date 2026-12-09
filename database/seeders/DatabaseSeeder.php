@@ -18,7 +18,7 @@ class DatabaseSeeder extends Seeder
         DB::table('users')->insert([
             [
                 'id_user' => 1,
-                'identitas' => '19850101201001',
+                'identitas' => 'admin',
                 'nama_lengkap' => 'Budi Santoso (Admin Sarpras)',
                 'password' => Hash::make('password'),
                 'role' => 'Admin',
@@ -29,7 +29,7 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'id_user' => 2,
-                'identitas' => '19900202201502',
+                'identitas' => 'gudang',
                 'nama_lengkap' => 'Siti Rahma (Petugas Gudang)',
                 'password' => Hash::make('password'),
                 'role' => 'Petugas',
@@ -40,7 +40,7 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'id_user' => 3,
-                'identitas' => '22410100002',
+                'identitas' => 'mhs',
                 'nama_lengkap' => 'Fredriex Pramana Putra',
                 'password' => Hash::make('password'),
                 'role' => 'Peminjam',
@@ -51,7 +51,7 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'id_user' => 4,
-                'identitas' => '0712038501',
+                'identitas' => 'dosen',
                 'nama_lengkap' => 'Dr. Endra (Dosen)',
                 'password' => Hash::make('password'),
                 'role' => 'Peminjam',
@@ -62,7 +62,7 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'id_user' => 5,
-                'identitas' => '19750303200003',
+                'identitas' => 'rektor',
                 'nama_lengkap' => 'Prof. Handoko (Pimpinan)',
                 'password' => Hash::make('password'),
                 'role' => 'Pimpinan',
