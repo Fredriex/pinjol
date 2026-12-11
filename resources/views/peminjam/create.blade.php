@@ -9,6 +9,7 @@
                     Sistem otomatis mendeteksi jadwal terpesan dan menyediakan saran slot kosong maupun aset alternatif.
                 </p>
             </div>
+
             <a href="{{ route('peminjam.dashboard') }}"
                class="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-white dark:bg-gray-800 px-3.5 py-2 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm transition">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -25,12 +26,12 @@
         $inputErr  = 'border-red-400 dark:border-red-500/80 focus:border-red-500 focus:ring-red-500/20 bg-red-50/30 dark:bg-red-950/10';
         $labelCls  = 'block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5';
 
-        $cfg         = $jadwalConfig ?? [];
-        $bufferVal   = $cfg['bufferMenit'] ?? ($bufferMenit ?? 30);
-        $jamBuka     = $cfg['jamBukaGudang'] ?? '08:00';
-        $jamTutup    = $cfg['jamTutupGudang'] ?? '16:00';
-        $sisaKuota   = $cfg['sisaKuota'] ?? 2;
-        $maksKuota   = $cfg['maksKuotaAktif'] ?? 2;
+        $cfg       = $jadwalConfig ?? [];
+        $bufferVal = $cfg['bufferMenit'] ?? ($bufferMenit ?? 30);
+        $jamBuka   = $cfg['jamBukaGudang'] ?? '08:00';
+        $jamTutup  = $cfg['jamTutupGudang'] ?? '16:00';
+        $sisaKuota = $cfg['sisaKuota'] ?? 2;
+        $maksKuota = $cfg['maksKuotaAktif'] ?? 2;
 
         $asetList = $asets->map(function ($aset) {
             $jadwals = $aset->peminjaman->map(function ($p) {
@@ -45,14 +46,21 @@
                 ];
             })->values();
 
+            $isKendaraan = \App\Services\VehicleDispatchService::isKendaraan($aset);
+
             return [
-                'id'          => $aset->id_aset,
-                'kode'        => $aset->kode_aset,
-                'nama'        => $aset->nama_aset,
-                'kategori_id' => $aset->kategori_aset_id,
-                'kategori'    => $aset->kategori ?? 'Umum',
-                'kondisi'     => $aset->kondisi_saat_ini ?? 'Baik',
-                'jadwals'     => $jadwals,
+                'id'           => $aset->id_aset,
+                'kode'         => $aset->kode_aset,
+                'nama'         => $aset->nama_aset,
+                'kategori_id'  => $aset->kategori_aset_id,
+                'kategori'     => $aset->kategori ?? 'Umum',
+                'kondisi'      => $aset->kondisi_saat_ini ?? 'Baik',
+                'is_kendaraan' => $isKendaraan,
+                'plat_nomor'   => $aset->plat_nomor ?? '',
+                'kapasitas'    => $aset->kapasitas_penumpang ?? null,
+                'wajib_sim'    => $aset->wajib_sim ?? 'SIM A',
+                'buffer_menit' => \App\Services\VehicleDispatchService::getBufferMinutes($aset),
+                'jadwals'      => $jadwals,
             ];
         })->values();
 
@@ -152,10 +160,10 @@
                         </div>
                         <div>
                             <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-300">
-                                Penjadwalan Otomatis & Jeda Gudang ({{ $bufferVal }} Menit)
+                                Penjadwalan Otomatis & Jeda Operasional ({{ $bufferVal }}–60 Menit)
                             </h4>
                             <p class="text-xs leading-relaxed text-gray-600 dark:text-gray-300 mt-0.5">
-                                Layanan gudang aktif pukul <strong class="text-indigo-700 dark:text-indigo-300">{{ $jamBuka }} – {{ $jamTutup }}</strong> dengan jeda otomatis <strong class="text-indigo-700 dark:text-indigo-300">{{ $bufferVal }} menit</strong> antar peminjaman untuk inspeksi aset.
+                                Layanan gudang aktif pukul <strong class="text-indigo-700 dark:text-indigo-300">{{ $jamBuka }} – {{ $jamTutup }}</strong> dengan jeda otomatis <strong class="text-indigo-700 dark:text-indigo-300">{{ $bufferVal }} menit</strong> untuk aset umum dan <strong class="text-indigo-700 dark:text-indigo-300">60 menit</strong> untuk kendaraan operasional.
                             </p>
                         </div>
                     </div>
@@ -180,6 +188,8 @@
                           initialId: '{{ old('id_aset', request('id_aset', '')) }}',
                           initialMulai: '{{ old('waktu_mulai', '') }}',
                           initialSelesai: '{{ old('waktu_selesai', '') }}',
+                          initialButuhSupir: '{{ old('butuh_supir', '1') }}',
+                          initialNoSim: @js(old('no_sim_peminjam', '')),
                           initialCount: {{ mb_strlen(old('tujuan_penggunaan', '')) }}
                       })"
                       @apply-rekomendasi.window="terapkanRekomendasi($event.detail)"
@@ -188,7 +198,7 @@
                     <input type="hidden" name="id_aset" :value="selectedId">
 
                     {{-- ========================================================= --}}
-                    {{-- SECTION 01: PILIH FASILITAS / BARANG INVENTARIS           --}}
+                    {{-- SECTION 01: PILIH FASILITAS / BARANG / KENDARAAN --}}
                     {{-- ========================================================= --}}
                     <div class="p-6 sm:p-7 space-y-5">
                         <div class="flex items-center gap-2.5">
@@ -197,10 +207,10 @@
                             </span>
                             <div>
                                 <h3 class="text-sm font-bold text-gray-900 dark:text-gray-100">
-                                    Pilih Fasilitas / Barang Inventaris
+                                    Pilih Fasilitas, Barang, atau Kendaraan
                                 </h3>
                                 <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                    Klik kartu aset untuk melihat slot jadwal yang sudah terisi dan memilih waktu pinjam.
+                                    Klik kartu aset untuk melihat slot jadwal terisi dan mengatur opsi layanan kendaraan.
                                 </p>
                             </div>
                         </div>
@@ -216,10 +226,17 @@
                                                   x-text="selectedAset.kode"></span>
                                             <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300"
                                                   x-text="selectedAset.kategori"></span>
+                                            <template x-if="selectedAset.plat_nomor">
+                                                <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-gray-900 text-white"
+                                                      x-text="selectedAset.plat_nomor"></span>
+                                            </template>
                                         </div>
                                         <h4 class="text-base font-extrabold text-gray-900 dark:text-gray-100 mt-1" x-text="selectedAset.nama"></h4>
                                         <p class="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
                                             Kondisi Fisik: <strong class="text-emerald-600 dark:text-emerald-400" x-text="selectedAset.kondisi"></strong>
+                                            <template x-if="selectedAset.is_kendaraan && selectedAset.kapasitas">
+                                                <span> • Kapasitas: <strong x-text="selectedAset.kapasitas + ' Penumpang'"></strong></span>
+                                            </template>
                                         </p>
                                     </div>
 
@@ -256,11 +273,82 @@
                             </div>
                         </template>
 
+                        {{-- OPSI LAYANAN KENDARAAN (Muncul Otomatis Jika Memilih Mobil/Kendaraan) --}}
+                        <div x-show="selectedAset && selectedAset.is_kendaraan" x-cloak
+                             class="rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 p-4 sm:p-5 space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-blue-900 dark:text-blue-200">
+                                        Pengaturan Layanan Kendaraan Operasional
+                                    </h4>
+                                    <p class="text-[11px] text-blue-700/80 dark:text-blue-300/80 mt-0.5">
+                                        Pilih menggunakan supir kampus (ditugaskan Admin Sarpras) atau lepas kunci.
+                                    </p>
+                                </div>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-blue-600 text-white"
+                                      x-text="selectedAset ? 'Kualifikasi: ' + selectedAset.wajib_sim : 'SIM A'"></span>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {{-- Opsi 1: Dengan Supir Kampus --}}
+                                <label :class="butuhSupir === '1'
+                                            ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-white dark:bg-gray-900'
+                                            : 'border-gray-200 dark:border-gray-700 bg-white/80 dark:bg-gray-900/60'"
+                                       class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition">
+                                    <input type="radio" name="butuh_supir" value="1" x-model="butuhSupir"
+                                           :disabled="!(selectedAset && selectedAset.is_kendaraan)"
+                                           class="mt-0.5 text-indigo-600 focus:ring-indigo-500">
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-900 dark:text-gray-100">Dengan Supir Kampus</p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">
+                                            Admin Sarpras akan menugaskan supir kampus yang tersedia pada jadwal Anda.
+                                        </p>
+                                    </div>
+                                </label>
+
+                                {{-- Opsi 2: Lepas Kunci --}}
+                                <label :class="butuhSupir === '0'
+                                            ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-white dark:bg-gray-900'
+                                            : 'border-gray-200 dark:border-gray-700 bg-white/80 dark:bg-gray-900/60'"
+                                       class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition">
+                                    <input type="radio" name="butuh_supir" value="0" x-model="butuhSupir"
+                                           :disabled="!(selectedAset && selectedAset.is_kendaraan)"
+                                           class="mt-0.5 text-indigo-600 focus:ring-indigo-500">
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-900 dark:text-gray-100">Lepas Kunci (Bawa Sendiri)</p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">
+                                            Khusus pengemudi yang memiliki SIM sesuai kualifikasi kendaraan.
+                                        </p>
+                                    </div>
+                                </label>
+                            </div>
+
+                            @error('butuh_supir')
+                                <p class="text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
+                            @enderror
+
+                            {{-- Input Nomor SIM (Muncul jika memilih Lepas Kunci) --}}
+                            <div x-show="butuhSupir === '0'" x-cloak class="pt-1">
+                                <label for="no_sim_peminjam" class="{{ $labelCls }}">
+                                    Nomor SIM Aktif Peminjam (<span x-text="selectedAset ? selectedAset.wajib_sim : 'SIM A'"></span>)
+                                </label>
+                                <input id="no_sim_peminjam" type="text" name="no_sim_peminjam"
+                                       x-model="noSimPeminjam"
+                                       :required="selectedAset && selectedAset.is_kendaraan && butuhSupir === '0'"
+                                       :disabled="!(selectedAset && selectedAset.is_kendaraan && butuhSupir === '0')"
+                                       placeholder="Contoh: 9204152801940001"
+                                       class="{{ $inputBase }} {{ $errors->has('no_sim_peminjam') ? $inputErr : $inputOk }}">
+                                @error('no_sim_peminjam')
+                                    <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </div>
+
                         {{-- Pencarian & Filter Kategori --}}
                         <div class="space-y-3">
                             <input type="text"
                                    x-model="search"
-                                   placeholder="Cari nama barang atau kode aset..."
+                                   placeholder="Cari nama barang, kendaraan, pelat nomor, atau kode aset..."
                                    class="{{ $inputBase }} {{ $inputOk }}">
 
                             <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -282,13 +370,19 @@
                             <template x-for="aset in filteredAsets" :key="aset.id">
                                 <div @click="selectedId = String(aset.id)"
                                      :class="String(selectedId) === String(aset.id)
-                                         ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30'
-                                         : 'border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-900/50 hover:border-indigo-400 cursor-pointer'"
+                                        ? 'border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30'
+                                        : 'border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-900/50 hover:border-indigo-400 cursor-pointer'"
                                      class="rounded-xl border p-3.5 transition-all flex flex-col justify-between gap-2 cursor-pointer">
 
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
-                                              x-text="aset.kode"></span>
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                                                  x-text="aset.kode"></span>
+                                            <template x-if="aset.plat_nomor">
+                                                <span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-gray-900 text-white"
+                                                      x-text="aset.plat_nomor"></span>
+                                            </template>
+                                        </div>
 
                                         <span x-show="aset.jadwals.length === 0"
                                               class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300">
@@ -303,7 +397,8 @@
 
                                     <div>
                                         <h4 class="text-sm font-bold text-gray-900 dark:text-gray-100" x-text="aset.nama"></h4>
-                                        <p class="text-[11px] text-gray-500 dark:text-gray-400" x-text="aset.kategori + ' • Kondisi: ' + aset.kondisi"></p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400"
+                                           x-text="aset.kategori + ' • Kondisi: ' + aset.kondisi + (aset.is_kendaraan && aset.kapasitas ? ' • ' + aset.kapasitas + ' Kursi' : '')"></p>
                                     </div>
                                 </div>
                             </template>
@@ -317,7 +412,7 @@
                     <div class="border-t border-gray-100 dark:border-gray-700/60"></div>
 
                     {{-- ========================================================= --}}
-                    {{-- SECTION 02: WAKTU & SMART CONFLICT RESOLVER               --}}
+                    {{-- SECTION 02: WAKTU & SMART CONFLICT RESOLVER --}}
                     {{-- ========================================================= --}}
                     <div class="p-6 sm:p-7 space-y-4">
                         <div class="flex items-center gap-2.5">
@@ -329,7 +424,7 @@
                                     Waktu & Durasi Peminjaman
                                 </h3>
                                 <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                    Sistem memeriksa jam operasional gudang (<span x-text="jamBuka + '–' + jamTutup"></span>) dan menyiapkan solusi otomatis jika jadwal bentrok.
+                                    Sistem memeriksa jam operasional (<span x-text="jamBuka + '–' + jamTutup"></span>) dan jeda inspeksi <strong x-text="effectiveBufferMenit + ' menit'"></strong>.
                                 </p>
                             </div>
                         </div>
@@ -376,7 +471,7 @@
                                             Jadwal Pilihan Anda Bertabrakan
                                         </p>
                                         <p>
-                                            Slot waktu ini beririsan dengan jadwal <strong x-text="konflikTerdeteksi.mulai_label + ' – ' + konflikTerdeteksi.selesai_label"></strong> (termasuk jeda inspeksi <span x-text="bufferMenit"></span> menit).
+                                            Slot waktu ini beririsan dengan jadwal <strong x-text="konflikTerdeteksi.mulai_label + ' – ' + konflikTerdeteksi.selesai_label"></strong> (termasuk jeda inspeksi <span x-text="effectiveBufferMenit"></span> menit).
                                         </p>
                                     </div>
 
@@ -431,7 +526,7 @@
                     <div class="border-t border-gray-100 dark:border-gray-700/60"></div>
 
                     {{-- ========================================================= --}}
-                    {{-- SECTION 03: TUJUAN PENGGUNAAN                             --}}
+                    {{-- SECTION 03: TUJUAN PENGGUNAAN --}}
                     {{-- ========================================================= --}}
                     <div class="p-6 sm:p-7 space-y-4">
                         <div class="flex items-center justify-between">
@@ -450,7 +545,7 @@
                         <div>
                             <textarea id="tujuan_penggunaan" name="tujuan_penggunaan" rows="3" maxlength="255" required
                                       x-on:input="count = $event.target.value.length"
-                                      placeholder="Tuliskan alasan peminjaman secara jelas..."
+                                      placeholder="Tuliskan alasan peminjaman atau rute perjalanan dinas secara jelas..."
                                       class="{{ $inputBase }} resize-y {{ $errors->has('tujuan_penggunaan') ? $inputErr : $inputOk }}">{{ old('tujuan_penggunaan') }}</textarea>
                             @error('tujuan_penggunaan')
                                 <p class="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">{{ $message }}</p>
@@ -466,9 +561,9 @@
                         </a>
 
                         <button type="submit"
-                                :disabled="loading || !selectedId || !isWaktuValid || Boolean(pesanJamOperasional) || Boolean(konflikTerdeteksi)"
+                                :disabled="loading || !selectedId || !isWaktuValid || Boolean(pesanJamOperasional) || Boolean(konflikTerdeteksi) || isSimMissing"
                                 class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2.5 px-6 rounded-xl text-sm shadow-md shadow-indigo-600/25 transition-all">
-                            <span x-text="loading ? 'Memproses Pengajuan...' : (konflikTerdeteksi ? 'Jadwal Bentrok — Pilih Slot/Aset Lain' : 'Kirim Pengajuan Peminjaman')">
+                            <span x-text="loading ? 'Memproses Pengajuan...' : (konflikTerdeteksi ? 'Jadwal Bentrok — Pilih Slot/Aset Lain' : (isSimMissing ? 'Isi Nomor SIM Terlebih Dahulu' : 'Kirim Pengajuan Peminjaman'))">
                                 Kirim Pengajuan Peminjaman
                             </span>
                         </button>
@@ -480,7 +575,7 @@
     </div>
 
     <script>
-        function formPeminjaman({ asets, bufferMenit, jamBuka, jamTutup, initialId, initialMulai, initialSelesai, initialCount }) {
+        function formPeminjaman({ asets, bufferMenit, jamBuka, jamTutup, initialId, initialMulai, initialSelesai, initialButuhSupir, initialNoSim, initialCount }) {
             return {
                 asets: asets || [],
                 bufferMenit: bufferMenit || 30,
@@ -491,14 +586,20 @@
                 selectedKategori: 'Semua',
                 waktuMulai: initialMulai || '',
                 waktuSelesai: initialSelesai || '',
+                butuhSupir: initialButuhSupir === '0' ? '0' : '1',
+                noSimPeminjam: initialNoSim || '',
                 count: initialCount || 0,
                 loading: false,
 
                 terapkanRekomendasi(detail) {
-                    if (!detail) return;
-                    if (detail.mulai) this.waktuMulai = detail.mulai;
-                    if (detail.selesai) this.waktuSelesai = detail.selesai;
-                    if (detail.id_aset) this.selectedId = String(detail.id_aset);
+                if (!detail) return;
+                if (detail.id_aset) this.selectedId = String(detail.id_aset);
+                if (detail.mulai) this.waktuMulai = detail.mulai;
+                if (detail.selesai) {
+                    this.$nextTick(() => {
+                        this.waktuSelesai = detail.selesai;
+                        });
+                    }
                 },
 
                 get kategoris() {
@@ -510,10 +611,29 @@
                     return this.asets.find(a => String(a.id) === String(this.selectedId)) || null;
                 },
 
+                get effectiveBufferMenit() {
+                    if (this.selectedAset && this.selectedAset.buffer_menit) {
+                        return Math.max(this.bufferMenit, this.selectedAset.buffer_menit);
+                    }
+                    return this.bufferMenit;
+                },
+
+                get isSimMissing() {
+                    return Boolean(
+                        this.selectedAset &&
+                        this.selectedAset.is_kendaraan &&
+                        this.butuhSupir === '0' &&
+                        this.noSimPeminjam.trim() === ''
+                    );
+                },
+
                 get filteredAsets() {
                     const q = this.search.toLowerCase().trim();
                     return this.asets.filter(a => {
-                        const matchSearch = !q || a.nama.toLowerCase().includes(q) || a.kode.toLowerCase().includes(q);
+                        const matchSearch = !q
+                            || a.nama.toLowerCase().includes(q)
+                            || a.kode.toLowerCase().includes(q)
+                            || (a.plat_nomor && a.plat_nomor.toLowerCase().includes(q));
                         const matchKat = this.selectedKategori === 'Semua' || a.kategori === this.selectedKategori;
                         return matchSearch && matchKat;
                     });
@@ -529,10 +649,10 @@
                     const mulaiHm = this.waktuMulai.slice(11, 16);
                     const selesaiHm = this.waktuSelesai.slice(11, 16);
                     if (mulaiHm < this.jamBuka || mulaiHm > this.jamTutup) {
-                        return `Waktu mulai pinjam (${mulaiHm}) di luar jam operasional gudang (${this.jamBuka} – ${this.jamTutup}).`;
+                        return `Waktu mulai pinjam (${mulaiHm}) di luar jam operasional (${this.jamBuka} – ${this.jamTutup}).`;
                     }
                     if (selesaiHm < this.jamBuka || selesaiHm > this.jamTutup) {
-                        return `Waktu pengembalian (${selesaiHm}) di luar jam operasional gudang (${this.jamBuka} – ${this.jamTutup}).`;
+                        return `Waktu pengembalian (${selesaiHm}) di luar jam operasional (${this.jamBuka} – ${this.jamTutup}).`;
                     }
                     return '';
                 },
@@ -553,7 +673,8 @@
 
                 buildBlockedIntervals(aset) {
                     if (!aset || !aset.jadwals) return [];
-                    const bufferMs = this.bufferMenit * 60000;
+                    const asetBuf = aset.buffer_menit ? Math.max(this.bufferMenit, aset.buffer_menit) : this.bufferMenit;
+                    const bufferMs = asetBuf * 60000;
                     const nowMs = Date.now();
 
                     return aset.jadwals.map(j => {
@@ -580,7 +701,7 @@
                 get konflikTerdeteksi() {
                     if (!this.isWaktuValid || !this.selectedAset) return null;
                     const reqStart = new Date(this.waktuMulai).getTime();
-                    const reqEnd   = new Date(this.waktuSelesai).getTime();
+                    const reqEnd = new Date(this.waktuSelesai).getTime();
 
                     return this.blockedIntervals.find(iv => reqStart < iv.effEnd && reqEnd > iv.effStart) || null;
                 },
@@ -595,7 +716,7 @@
                 get saranSlot() {
                     if (!this.konflikTerdeteksi || !this.isWaktuValid) return null;
                     const reqStart = new Date(this.waktuMulai).getTime();
-                    const reqEnd   = new Date(this.waktuSelesai).getTime();
+                    const reqEnd = new Date(this.waktuSelesai).getTime();
                     const durasiMs = reqEnd - reqStart;
 
                     const [bukaH, bukaM] = this.jamBuka.split(':').map(Number);
@@ -603,9 +724,8 @@
 
                     for (let step = 0; step < 300; step++) {
                         let startDate = new Date(candStart);
-                        let endDate   = new Date(candStart + durasiMs);
+                        let endDate = new Date(candStart + durasiMs);
 
-                        // Jika melewati jam tutup gudang, geser ke jam buka hari berikutnya
                         if (!this.isDalamJamGudang(startDate, endDate)) {
                             const nextDay = new Date(startDate);
                             const pad = n => String(n).padStart(2, '0');
@@ -639,7 +759,7 @@
                 get saranAsetAlternatif() {
                     if (!this.konflikTerdeteksi || !this.isWaktuValid || !this.selectedAset) return [];
                     const reqStart = new Date(this.waktuMulai).getTime();
-                    const reqEnd   = new Date(this.waktuSelesai).getTime();
+                    const reqEnd = new Date(this.waktuSelesai).getTime();
 
                     return this.asets
                         .filter(a => {
@@ -657,10 +777,18 @@
                 },
 
                 terapkanSaranSlot() {
-                    if (!this.saranSlot) return;
-                    this.waktuMulai   = this.saranSlot.mulaiIso;
-                    this.waktuSelesai = this.saranSlot.selesaiIso;
+                    const slot = this.saranSlot;
+                    if (!slot) return;
+
+                    const mulaiBaru = slot.mulaiIso;
+                    const selesaiBaru = slot.selesaiIso;
+
+                    this.waktuMulai = mulaiBaru;
+                    this.$nextTick(() => {
+                        this.waktuSelesai = selesaiBaru;
+                        });
                 },
+
 
                 toLocalInput(d) {
                     const pad = n => String(n).padStart(2, '0');

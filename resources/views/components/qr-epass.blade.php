@@ -62,6 +62,24 @@
                     @if ($peminjaman->waktu_mulai && $peminjaman->waktu_selesai)
                         <span class="px-2.5 py-1 rounded-lg bg-white/90 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-700">
                             Jadwal: <strong>{{ $peminjaman->waktu_mulai->format('d M Y, H:i') }} – {{ $peminjaman->waktu_selesai->format('H:i') }}</strong>
+                            @if (!empty($peminjaman->aset?->plat_nomor))
+                            <span class="px-2.5 py-1 rounded-lg bg-gray-900 text-white font-mono">
+                                Plat: <strong>{{ $peminjaman->aset->plat_nomor }}</strong>
+                            </span>
+                        @endif
+
+                        @if ($peminjaman->butuh_supir && $peminjaman->supir)
+                            <span class="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                Supir: <strong>{{ $peminjaman->supir->nama_lengkap }}</strong>
+                                @if(!empty($peminjaman->supir->no_hp))
+                                    ({{ $peminjaman->supir->no_hp }})
+                                @endif
+                            </span>
+                        @elseif ($peminjaman->butuh_supir)
+                            <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200">
+                                Supir: <strong>Menunggu Penugasan Admin</strong>
+                            </span>
+                        @endif
                         </span>
                     @endif
                 </div>

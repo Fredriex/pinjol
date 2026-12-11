@@ -19,6 +19,9 @@ class User extends Authenticatable
         'role',
         'unit_organisasi',
         'is_banned',
+        'jenis_sim',
+        'no_hp',
+        'status_supir',
     ];
 
     protected $hidden = [
@@ -37,5 +40,11 @@ class User extends Authenticatable
         $normalized = array_map(fn ($r) => strtolower(trim((string) $r)), $roles);
 
         return in_array($userRole, $normalized, true);
+    }
+
+    public function tugasMengemudi()
+    {
+        $userPk = $this->getKeyName();
+        return $this->hasMany(Peminjaman::class, 'supir_id', $userPk);
     }
 }

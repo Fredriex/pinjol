@@ -135,6 +135,7 @@ Route::middleware(['auth'])->group(function () {
             'admin'    => redirect()->route('admin.dashboard'),
             'petugas'  => redirect()->route('petugas.dashboard'),
             'pimpinan' => redirect()->route('pimpinan.dashboard'),
+            'supir' => redirect()->route('supir.dashboard'),
             default    => redirect()->route('peminjam.dashboard'),
         };
     })->name('dashboard');
@@ -290,6 +291,39 @@ Route::middleware(['auth'])->group(function () {
     // ==========================================
     Route::middleware(['role:Admin,Petugas'])->group(function () {
         // Route yang butuh akses bersama antara Admin dan Petugas
+    });
+
+    // ==========================================
+// 5. AREA SUPIR KAMPUS
+// ==========================================
+Route::middleware(['role:Supir'])->prefix('supir')->name('supir.')->group(function () {
+    Route::get('/dashboard', function () {
+        $user   = Auth::user();
+        $userPk = $user->getKey();
+
+        $tugasAktif = \App\Models\Peminjaman::with(['aset', 'user'])
+            ->where('supir_id', $userPk)
+            ->whereIn('status_pengajuan', ['Disetujui', 'Dipinjam'])
+            ->orderBy('waktu_mulai')
+            ->get();
+
+        $riwayatTugas = \App\Models\Peminjaman::with(['aset', 'user'])
+            ->where('supir_id', $userPk)
+            ->where('status_pengajuan', 'Selesai')
+            ->latest('waktu_selesai')
+            ->take(10)
+            ->get();
+
+        return view('supir.dashboard', compact('user', 'tugasAktif', 'riwayatTugas'));
+    })->name('dashboard');
+
+    Route::patch('/status', function (\Illuminate\Http\Request $request) {
+        $user = Auth::user();
+        $user->status_supir = ($user->status_supir === 'Siap Tugas') ? 'Libur' : 'Siap Tugas';
+        $user->save();
+
+        return back()->with('success', 'Status dinas diperbarui menjadi: ' . $user->status_supir);
+    })->name('status.toggle');
     });
 });
 

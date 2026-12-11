@@ -14,9 +14,12 @@ class Aset extends Model
         'kode_aset',
         'nama_aset',
         'kategori',
+        'plat_nomor',
+        'kapaitas_penumpang',
+        'wajib_sim',
         'kondisi_saat_ini',
         'status_aktif',
-        'kategori_aset_id'
+        'kategori_aset_id',
     ];
 
     public function peminjaman()
