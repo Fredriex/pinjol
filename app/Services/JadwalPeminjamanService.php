@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Aset;
 use App\Models\Peminjaman;
 use App\Models\Pengaturan;
 use App\Notifications\StatusPeminjamanUpdated;
@@ -16,6 +17,12 @@ class JadwalPeminjamanService
     public const MAKS_DURASI_JAM        = 72; // 3 hari
     public const MAKS_KUOTA_AKTIF       = 2;
     public const TOLERANSI_NOSHOW_MENIT = 60;
+
+    public static function bufferMenit(): int
+    {
+        $val = Pengaturan::getValue('buffer_menit', self::BUFFER_MENIT);
+        return is_numeric($val) ? (int) $val : self::BUFFER_MENIT;
+    }
 
     public static function jamBukaGudang(): string
     {
@@ -120,6 +127,140 @@ class JadwalPeminjamanService
         return null;
     }
 
+    /**
+     * Mengecek apakah aset bentrok dengan jadwal aktif lain (termasuk buffer inspeksi).
+     * Mengembalikan detail jadwal yang bentrok, atau null jika aman.
+     */
+    public static function cekBentrokAset(int $idAset, Carbon $mulaiBaru, Carbon $selesaiBaru): ?array
+    {
+        $buffer = self::bufferMenit();
+        $now    = Carbon::now();
+
+        $jadwalAktif = Peminjaman::where('id_aset', $idAset)
+            ->whereIn('status_pengajuan', ['Menunggu', 'Disetujui', 'Dipinjam'])
+            ->orderBy('waktu_mulai', 'asc')
+            ->get();
+
+        foreach ($jadwalAktif as $jadwal) {
+            if ($jadwal->status_pengajuan === 'Dipinjam') {
+                $blokMulai       = $now->copy();
+                $estimasiKembali = $jadwal->waktu_selesai->greaterThan($now)
+                    ? $jadwal->waktu_selesai
+                    : $now->copy();
+                $blokSelesai     = $estimasiKembali->copy()->addMinutes($buffer);
+            } else {
+                $blokMulai   = $jadwal->waktu_mulai->copy()->subMinutes($buffer);
+                $blokSelesai = $jadwal->waktu_selesai->copy()->addMinutes($buffer);
+            }
+
+            if ($mulaiBaru->lt($blokSelesai) && $selesaiBaru->gt($blokMulai)) {
+                return [
+                    'jadwal'       => $jadwal,
+                    'blok_mulai'   => $blokMulai,
+                    'blok_selesai' => $blokSelesai,
+                    'info_slot'    => $jadwal->waktu_mulai->format('d M Y H:i') . ' – ' . $jadwal->waktu_selesai->format('d M Y H:i'),
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Mencari alternatif slot waktu kosong terdekat dengan durasi yang sama
+     * pada hari yang diminta atau hari berikutnya.
+     */
+    public static function cariSlotAlternatif(int $idAset, Carbon $mulaiDiminta, Carbon $selesaiDiminta, int $limit = 3): array
+    {
+        $durasiMenit = max(30, $mulaiDiminta->diffInMinutes($selesaiDiminta));
+        $now         = Carbon::now();
+        $kandidat    = [];
+
+        for ($offsetHari = 0; $offsetHari <= 1; $offsetHari++) {
+            $tanggal = $mulaiDiminta->copy()->addDays($offsetHari);
+            $buka    = Carbon::parse($tanggal->format('Y-m-d') . ' ' . self::jamBukaGudang());
+            $tutup   = Carbon::parse($tanggal->format('Y-m-d') . ' ' . self::jamTutupGudang());
+
+            $cursor = $buka->copy();
+            while ($cursor->copy()->addMinutes($durasiMenit)->lte($tutup)) {
+                $kandidatMulai   = $cursor->copy();
+                $kandidatSelesai = $cursor->copy()->addMinutes($durasiMenit);
+
+                if (
+                    $kandidatMulai->gt($now) &&
+                    self::validasiAturanWaktu($kandidatMulai, $kandidatSelesai) === null &&
+                    self::cekBentrokAset($idAset, $kandidatMulai, $kandidatSelesai) === null
+                ) {
+                    $kandidat[] = [
+                        'jarak_menit'   => abs($mulaiDiminta->diffInMinutes($kandidatMulai, false)),
+                        'waktu_mulai'   => $kandidatMulai->format('Y-m-d\TH:i'),
+                        'waktu_selesai' => $kandidatSelesai->format('Y-m-d\TH:i'),
+                        'label_tanggal' => $kandidatMulai->format('d M Y'),
+                        'label_jam'     => $kandidatMulai->format('H:i') . ' – ' . $kandidatSelesai->format('H:i'),
+                    ];
+                }
+
+                $cursor->addMinutes(30);
+            }
+        }
+
+        usort($kandidat, fn ($a, $b) => $a['jarak_menit'] <=> $b['jarak_menit']);
+
+        return array_slice($kandidat, 0, $limit);
+    }
+
+    /**
+     * Mencari aset alternatif dalam kategori yang sama yang bebas jadwal
+     * pada rentang waktu yang diminta.
+     */
+    public static function cariAsetAlternatif(Aset $asetAsal, Carbon $mulaiDiminta, Carbon $selesaiDiminta, int $limit = 3): array
+    {
+        $query = Aset::where('id_aset', '!=', $asetAsal->id_aset)
+            ->where('status_aktif', 1)
+            ->where('kondisi_saat_ini', '!=', 'Rusak Berat');
+
+        if (!empty($asetAsal->kategori_aset_id)) {
+            $query->where('kategori_aset_id', $asetAsal->kategori_aset_id);
+        } else {
+            $query->where('kategori', $asetAsal->kategori);
+        }
+
+        $kandidatAset = $query
+            ->orderByRaw("CASE WHEN kondisi_saat_ini = 'Baik' THEN 0 ELSE 1 END")
+            ->orderBy('nama_aset', 'asc')
+            ->get();
+
+        $rekomendasi = [];
+        foreach ($kandidatAset as $item) {
+            if (self::cekBentrokAset($item->id_aset, $mulaiDiminta, $selesaiDiminta) === null) {
+                $rekomendasi[] = [
+                    'id_aset'          => $item->id_aset,
+                    'kode_aset'        => $item->kode_aset,
+                    'nama_aset'        => $item->nama_aset,
+                    'kategori'         => $item->kategori,
+                    'kondisi_saat_ini' => $item->kondisi_saat_ini,
+                ];
+
+                if (count($rekomendasi) >= $limit) {
+                    break;
+                }
+            }
+        }
+
+        return $rekomendasi;
+    }
+
+    /**
+     * Paket lengkap rekomendasi cerdas saat pengajuan bentrok.
+     */
+    public static function buatRekomendasiCerdas(Aset $aset, Carbon $mulaiDiminta, Carbon $selesaiDiminta): array
+    {
+        return [
+            'slot_alternatif' => self::cariSlotAlternatif($aset->id_aset, $mulaiDiminta, $selesaiDiminta),
+            'aset_alternatif' => self::cariAsetAlternatif($aset, $mulaiDiminta, $selesaiDiminta),
+        ];
+    }
+
     public static function hitungKuotaAktifUser(int $idUser): int
     {
         return Peminjaman::where('id_user', $idUser)
@@ -132,7 +273,7 @@ class JadwalPeminjamanService
         $kuotaTerpakai = self::hitungKuotaAktifUser($idUser);
 
         return [
-            'bufferMenit'          => self::BUFFER_MENIT,
+            'bufferMenit'          => self::bufferMenit(),
             'jamBukaGudang'        => self::jamBukaGudang(),
             'jamTutupGudang'       => self::jamTutupGudang(),
             'maksHariBooking'      => self::MAKS_HARI_BOOKING,

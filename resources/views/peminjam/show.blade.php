@@ -21,6 +21,7 @@
                 </svg>
                 Kembali ke Dashboard
             </a>
+            <x-qr-epass :peminjaman="$peminjaman" />
         </div>
     </x-slot>
 

@@ -6,15 +6,9 @@
                     {{ __('Perizinan Peminjaman') }}
                 </h2>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    Kelola persetujuan izin peminjaman fasilitas/barang.
+                    Kelola persetujuan izin peminjaman fasilitas, barang, dan kendaraan operasional.
                 </p>
             </div>
-            <!-- <div class="flex items-center gap-2">
-                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80">
-                    <span class="h-2 w-2 rounded-full bg-amber-500 animate-pulse"></span>
-                    SLA Monitor Active
-                </span>
-            </div> -->
         </div>
     </x-slot>
 
@@ -46,7 +40,6 @@
 
             <!-- Metric Cards (KPI) -->
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
-                
                 <!-- Card 1: Menunggu Approval -->
                 <div class="p-5 rounded-2xl bg-white dark:bg-gray-800/95 border border-amber-200/80 dark:border-amber-900/50 shadow-xl shadow-gray-200/40 dark:shadow-none flex items-center justify-between transition-all">
                     <div>
@@ -97,12 +90,10 @@
                         </svg>
                     </div>
                 </div>
-
             </div>
 
             <!-- Table Container: Antrean Approval -->
             <div class="bg-white dark:bg-gray-800/95 rounded-2xl shadow-xl shadow-gray-200/50 dark:shadow-none border border-gray-200/80 dark:border-gray-700/80 overflow-hidden transition-colors">
-                
                 <div class="p-6 border-b border-gray-100 dark:border-gray-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                         <h3 class="font-bold text-base text-gray-900 dark:text-gray-100">
@@ -122,18 +113,24 @@
                                 <th class="px-6 py-4">ASET / FASILITAS</th>
                                 <th class="px-6 py-4">JADWAL PINJAM</th>
                                 <th class="px-6 py-4">TUJUAN KEGIATAN</th>
-                                <!-- <th class="px-6 py-4">SISA WAKTU SLA</th> -->
                                 <th class="px-6 py-4 text-center">OTORISASI</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100 dark:divide-gray-700/60">
                             @forelse($pengajuanMasuk as $item)
                                 @php
-                                    $sisaSla = now()->diff($item->batas_sla_admin);
-                                    $isTerlewat = now()->greaterThan($item->batas_sla_admin);
+                                    $isKendaraan = \App\Services\VehicleDispatchService::isKendaraan($item->aset);
+                                    $butuhSupir  = !empty($item->butuh_supir);
+                                    $supirList   = $item->supir_tersedia ?? ($butuhSupir
+                                        ? \App\Services\VehicleDispatchService::getAvailableSupirs(
+                                            \Carbon\Carbon::parse($item->waktu_mulai),
+                                            \Carbon\Carbon::parse($item->waktu_selesai),
+                                            $item->aset->wajib_sim ?? 'SIM A',
+                                            $item->id_peminjaman
+                                        )
+                                        : collect());
                                 @endphp
                                 <tr class="hover:bg-gray-50/80 dark:hover:bg-gray-700/40 transition-colors">
-                                    
                                     <!-- Peminjam -->
                                     <td class="px-6 py-4 font-semibold text-gray-900 dark:text-gray-100">
                                         <div class="flex flex-col">
@@ -144,18 +141,38 @@
                                         </div>
                                     </td>
 
-                                    <!-- Aset -->
+                                    <!-- Aset & Info Layanan Kendaraan -->
                                     <td class="px-6 py-4 font-semibold text-gray-800 dark:text-gray-200">
-                                        <div class="flex flex-col">
-                                            <span>{{ $item->aset->nama_aset }}</span>
+                                        <div class="flex flex-col gap-1">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span>{{ $item->aset->nama_aset }}</span>
+                                                @if(!empty($item->aset->plat_nomor))
+                                                    <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-900 text-white">
+                                                        {{ $item->aset->plat_nomor }}
+                                                    </span>
+                                                @endif
+                                            </div>
+
                                             <span class="text-[11px] font-mono text-gray-400 dark:text-gray-500 font-normal">
                                                 Kode: {{ $item->aset->kode_aset }}
                                             </span>
+
+                                            @if($isKendaraan)
+                                                @if($butuhSupir)
+                                                    <span class="inline-flex w-fit items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                                        Dengan Supir Kampus ({{ $item->aset->wajib_sim ?? 'SIM A' }})
+                                                    </span>
+                                                @else
+                                                    <span class="inline-flex w-fit items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                                        Lepas Kunci • SIM: {{ $item->no_sim_peminjam ?? '-' }}
+                                                    </span>
+                                                @endif
+                                            @endif
                                         </div>
                                     </td>
 
                                     <!-- Jadwal Pinjam -->
-                                    <td class="px-6 py-4 text-xs font-mono text-gray-700 dark:text-gray-300">
+                                    <td class="px-6 py-4 text-xs font-mono text-gray-700 dark:text-gray-300 whitespace-nowrap">
                                         <div class="space-y-0.5">
                                             <span class="block text-gray-900 dark:text-gray-100 font-semibold">
                                                 {{ $item->waktu_mulai->format('d M Y, H:i') }}
@@ -172,35 +189,38 @@
                                         {{ $item->tujuan_penggunaan }}
                                     </td>
 
-                                    <!-- Sisa SLA -->
-                                    <!-- <td class="px-6 py-4 whitespace-nowrap">
-                                        @if($isTerlewat)
-                                            <span class="inline-flex items-center gap-1.5 bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm shadow-red-600/30 animate-pulse">
-                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-                                                </svg>
-                                                SLA Terlewat!
-                                            </span>
-                                        @else
-                                            <span class="inline-flex items-center gap-1 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold px-3 py-1 rounded-full">
-                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                {{ $sisaSla->h }}j {{ $sisaSla->i }}m tersisa
-                                            </span>
-                                        @endif
-                                    </td> -->
-
-                                    <!-- Aksi Otorisasi -->
+                                    <!-- Aksi Otorisasi & Penugasan Supir (Pola A) -->
                                     <td class="px-6 py-4 text-center whitespace-nowrap">
-                                        <div class="flex items-center justify-center gap-2">
-                                            
+                                        <div class="flex flex-col sm:flex-row items-center justify-center gap-2">
                                             <!-- Form Approve -->
-                                            <form action="{{ route('admin.pengajuan.approve', $item->id_peminjaman) }}" method="POST">
+                                            <form action="{{ route('admin.pengajuan.approve', $item->id_peminjaman) }}" method="POST"
+                                                  class="flex flex-col sm:flex-row items-center gap-2">
                                                 @csrf
                                                 @method('PATCH')
-                                                <button type="submit" 
-                                                        class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold py-2 px-3.5 rounded-xl shadow-md shadow-emerald-600/20 transition-all">
+
+                                                @if($butuhSupir)
+                                                    @if($supirList->isNotEmpty())
+                                                        <select name="supir_id" required
+                                                                class="text-xs rounded-xl border-indigo-300 dark:border-indigo-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 py-2 pl-3 pr-8 focus:ring-indigo-500">
+                                                            <option value="">
+                                                                -- Pilih Supir ({{ $supirList->count() }} Kosong) --
+                                                            </option>
+                                                            @foreach($supirList as $supir)
+                                                                <option value="{{ $supir->id_user }}">
+                                                                    {{ $supir->nama_lengkap }} ({{ $supir->jenis_sim ?? 'SIM A' }})
+                                                                </option>
+                                                            @endforeach
+                                                        </select>
+                                                    @else
+                                                        <span class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                                            0 Supir Kosong
+                                                        </span>
+                                                    @endif
+                                                @endif
+
+                                                <button type="submit"
+                                                        @if($butuhSupir && $supirList->isEmpty()) disabled @endif
+                                                        class="inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 text-white text-xs font-bold py-2 px-3.5 rounded-xl shadow-md shadow-emerald-600/20 transition-all">
                                                     <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                                                         <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                                                     </svg>
@@ -212,7 +232,7 @@
                                             <form action="{{ route('admin.pengajuan.reject', $item->id_peminjaman) }}" method="POST">
                                                 @csrf
                                                 @method('PATCH')
-                                                <button type="submit" 
+                                                <button type="submit"
                                                         onclick="return confirm('Apakah Anda yakin ingin menolak pengajuan peminjaman ini?')"
                                                         class="inline-flex items-center gap-1 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-bold py-2 px-3.5 rounded-xl shadow-md shadow-rose-600/20 transition-all">
                                                     <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
@@ -221,14 +241,12 @@
                                                     Reject
                                                 </button>
                                             </form>
-
                                         </div>
                                     </td>
-
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="px-6 py-12 text-center">
+                                    <td colspan="5" class="px-6 py-12 text-center">
                                         <div class="flex flex-col items-center justify-center max-w-sm mx-auto">
                                             <div class="h-14 w-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-3 border border-indigo-100 dark:border-indigo-800/60">
                                                 <svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -248,7 +266,6 @@
                         </tbody>
                     </table>
                 </div>
-
             </div>
 
         </div>

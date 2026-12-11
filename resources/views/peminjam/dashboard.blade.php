@@ -5,15 +5,8 @@
                 <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
                     {{ __('Histori Peminjaman') }}
                 </h2>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Hisori peminjaman aset dan fasilitas kamu.</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Histori peminjaman aset dan fasilitas kamu.</p>
             </div>
-            <!-- <a href="{{ route('peminjam.pengajuan.create') }}"
-               class="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 px-4 rounded-lg text-sm shadow-sm shadow-indigo-600/30 transition focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900">
-                <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                </svg>
-                Cari & Ajukan Peminjaman
-            </a> -->
         </div>
     </x-slot>
 
@@ -22,18 +15,21 @@
 
         $statusMap = [
             'Menunggu'  => ['badge' => 'bg-yellow-50 text-yellow-700 ring-yellow-600/20 dark:bg-yellow-500/10 dark:text-yellow-300 dark:ring-yellow-400/20', 'dot' => 'bg-yellow-500'],
-            'Disetujui' => ['badge' => 'bg-green-50 text-green-700 ring-green-600/20 dark:bg-green-500/10 dark:text-green-300 dark:ring-green-400/20',       'dot' => 'bg-green-500'],
-            'Dipinjam'  => ['badge' => 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-400/20',             'dot' => 'bg-blue-500'],
-            'Selesai'   => ['badge' => 'bg-gray-100 text-gray-700 ring-gray-500/20 dark:bg-gray-500/10 dark:text-gray-300 dark:ring-gray-400/20',             'dot' => 'bg-gray-400'],
-            'Ditolak'   => ['badge' => 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20',                   'dot' => 'bg-red-500'],
+            'Disetujui' => ['badge' => 'bg-green-50 text-green-700 ring-green-600/20 dark:bg-green-500/10 dark:text-green-300 dark:ring-green-400/20', 'dot' => 'bg-green-500'],
+            'Dipinjam'  => ['badge' => 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-400/20', 'dot' => 'bg-blue-500'],
+            'Selesai'   => ['badge' => 'bg-gray-100 text-gray-700 ring-gray-500/20 dark:bg-gray-500/10 dark:text-gray-300 dark:ring-gray-400/20', 'dot' => 'bg-gray-400'],
+            'Ditolak'   => ['badge' => 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20', 'dot' => 'bg-red-500'],
         ];
 
         $stats = [
-            ['label' => 'Menunggu',  'icon' => 'M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z',                                   'color' => 'text-yellow-600 bg-yellow-100 dark:text-yellow-300 dark:bg-yellow-500/15'],
-            ['label' => 'Disetujui', 'icon' => 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z',                      'color' => 'text-green-600 bg-green-100 dark:text-green-300 dark:bg-green-500/15'],
+            ['label' => 'Menunggu',  'icon' => 'M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z', 'color' => 'text-yellow-600 bg-yellow-100 dark:text-yellow-300 dark:bg-yellow-500/15'],
+            ['label' => 'Disetujui', 'icon' => 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'color' => 'text-green-600 bg-green-100 dark:text-green-300 dark:bg-green-500/15'],
             ['label' => 'Dipinjam',  'icon' => 'M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z', 'color' => 'text-blue-600 bg-blue-100 dark:text-blue-300 dark:bg-blue-500/15'],
-            ['label' => 'Selesai',   'icon' => 'M4.5 12.75l6 6 9-13.5',                                                            'color' => 'text-gray-600 bg-gray-100 dark:text-gray-300 dark:bg-gray-500/15'],
+            ['label' => 'Selesai',   'icon' => 'M4.5 12.75l6 6 9-13.5', 'color' => 'text-gray-600 bg-gray-100 dark:text-gray-300 dark:bg-gray-500/15'],
         ];
+
+        // Ambil transaksi aktif yang siap discan Petugas Gudang
+        $tiketAktif = $riwayat->whereIn('status_pengajuan', ['Disetujui', 'Dipinjam']);
     @endphp
 
     <div class="py-8 sm:py-12">
@@ -86,6 +82,15 @@
                     </div>
                 @endforeach
             </div>
+
+            {{-- Tiket QR E-Pass Aktif (Otomatis muncul jika ada status Disetujui / Dipinjam) --}}
+            @if($tiketAktif->isNotEmpty())
+                <div class="space-y-4">
+                    @foreach($tiketAktif as $tiket)
+                        <x-qr-epass :peminjaman="$tiket" />
+                    @endforeach
+                </div>
+            @endif
 
             {{-- Tabel riwayat --}}
             <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm rounded-xl border border-gray-100 dark:border-gray-700 transition-colors">

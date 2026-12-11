@@ -3,18 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Models\Aset;
-use App\Models\Peminjaman;
 use App\Models\Pelanggaran;
+use App\Models\Peminjaman;
+use App\Services\JadwalPeminjamanService;
+use App\Services\VehicleDispatchService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
 
 class PeminjamController extends Controller
 {
     public function index()
     {
-        $riwayat = Peminjaman::with('aset')
+        $riwayat = Peminjaman::with(['aset', 'supir'])
             ->where('id_user', Auth::user()->id_user)
             ->orderBy('waktu_pengajuan', 'desc')
             ->get();
@@ -22,37 +24,34 @@ class PeminjamController extends Controller
         return view('peminjam.dashboard', compact('riwayat'));
     }
 
-    // Konstanta jeda operasional gudang antar peminjaman (menit)
-    private const BUFFER_MENIT = 30;
-
     // Halaman Form Cek Ketersediaan & Pengajuan
     public function create(Request $request)
     {
-        // 1. Otomatis bebaskan slot dari pengajuan 'Menunggu' yang melewati batas SLA 24 jam
-        Peminjaman::where('status_pengajuan', 'Menunggu')
-            ->whereNotNull('batas_sla_admin')
-            ->where('batas_sla_admin', '<', Carbon::now())
-            ->update(['status_pengajuan' => 'Ditolak']);
+        // 1. Otomatis bebaskan slot kedaluwarsa (SLA 24 jam & No-Show 60 menit)
+        JadwalPeminjamanService::bersihkanJadwalKedaluwarsa();
 
-        // 2. Ambil aset aktif & layak pakai beserta jadwal aktifnya (Dipinjam, Disetujui, Menunggu)
+        // 2. Ambil aset aktif & layak pakai beserta jadwal aktifnya
         $asets = Aset::with([
-                'peminjaman' => function ($query) {
-                    $query->whereIn('status_pengajuan', ['Dipinjam', 'Disetujui', 'Menunggu'])
-                          ->where(function ($q) {
-                              $q->where('status_pengajuan', 'Dipinjam')
-                                ->orWhere('waktu_selesai', '>', Carbon::now());
-                          })
-                          ->orderBy('waktu_mulai', 'asc');
-                },
-            ])
+            'peminjaman' => function ($query) {
+                $query->whereIn('status_pengajuan', ['Dipinjam', 'Disetujui', 'Menunggu'])
+                    ->where(function ($q) {
+                        $q->where('status_pengajuan', 'Dipinjam')
+                            ->orWhere('waktu_selesai', '>', Carbon::now());
+                    })
+                    ->orderBy('waktu_mulai', 'asc');
+            },
+        ])
             ->where('status_aktif', 1)
             ->where('kondisi_saat_ini', '!=', 'Rusak Berat')
             ->orderBy('nama_aset', 'asc')
             ->get();
 
+        $config = JadwalPeminjamanService::getConfigForView(Auth::user()->id_user);
+
         return view('peminjam.create', [
-            'asets'       => $asets,
-            'bufferMenit' => self::BUFFER_MENIT,
+            'asets'        => $asets,
+            'bufferMenit'  => $config['bufferMenit'],
+            'jadwalConfig' => $config,
         ]);
     }
 
@@ -75,22 +74,33 @@ class PeminjamController extends Controller
             return back()->withInput()->with('error', 'Anda masih memiliki barang pinjaman yang melewati batas waktu pengembalian. Kembalikan terlebih dahulu sebelum mengajukan peminjaman baru.');
         }
 
+        // Bersihkan antrean kedaluwarsa (SLA & No-Show) sebelum cek kuota & bentrok
+        JadwalPeminjamanService::bersihkanJadwalKedaluwarsa();
+
+        // Cek kuota transaksi aktif user
+        $kuotaTerpakai = JadwalPeminjamanService::hitungKuotaAktifUser($user->id_user);
+        if ($kuotaTerpakai >= JadwalPeminjamanService::MAKS_KUOTA_AKTIF) {
+            return back()->withInput()->with('error', 'Kuota pengajuan aktif Anda sudah penuh (maksimal ' . JadwalPeminjamanService::MAKS_KUOTA_AKTIF . ' transaksi aktif sekaligus).');
+        }
+
         $request->validate([
             'id_aset'           => 'required|exists:aset,id_aset',
             'waktu_mulai'       => 'required|date|after:now',
             'waktu_selesai'     => 'required|date|after:waktu_mulai',
             'tujuan_penggunaan' => 'required|string|max:255',
+            'butuh_supir'       => 'nullable|boolean',
+            'no_sim_peminjam'   => 'nullable|string|max:30',
         ]);
-
-        // Otomatis bersihkan antrean 'Menunggu' yang sudah lewat SLA sebelum cek bentrok
-        Peminjaman::where('status_pengajuan', 'Menunggu')
-            ->whereNotNull('batas_sla_admin')
-            ->where('batas_sla_admin', '<', Carbon::now())
-            ->update(['status_pengajuan' => 'Ditolak']);
 
         $mulaiBaru   = Carbon::parse($request->waktu_mulai);
         $selesaiBaru = Carbon::parse($request->waktu_selesai);
-        $buffer      = self::BUFFER_MENIT;
+
+        // Validasi jam operasional gudang, horizon 14 hari, dan durasi maksimal
+        if ($pesanAturan = JadwalPeminjamanService::validasiAturanWaktu($mulaiBaru, $selesaiBaru)) {
+            return back()->withInput()->with('error', $pesanAturan);
+        }
+
+        $buffer = JadwalPeminjamanService::bufferMenit();
 
         return DB::transaction(function () use ($request, $user, $mulaiBaru, $selesaiBaru, $buffer) {
             // Kunci baris aset untuk mencegah race condition
@@ -104,53 +114,82 @@ class PeminjamController extends Controller
                 ]);
             }
 
-            // Ambil semua jadwal aktif aset ini dan cek irisan waktu + buffer 30 menit
-            $jadwalAktif = Peminjaman::where('id_aset', $aset->id_aset)
-                ->whereIn('status_pengajuan', ['Menunggu', 'Disetujui', 'Dipinjam'])
-                ->get();
+            // =====================================================================
+            // LOGIKA POLA A: Validasi Kendaraan (Dengan Supir Kampus vs Lepas Kunci)
+            // =====================================================================
+            $isKendaraan = VehicleDispatchService::isKendaraan($aset);
+            $butuhSupir  = $isKendaraan ? $request->boolean('butuh_supir') : false;
 
-            foreach ($jadwalAktif as $jadwal) {
-                if ($jadwal->status_pengajuan === 'Dipinjam') {
-                    // Jika fisik barang sedang dibawa, terkunci dari sekarang s/d estimasi kembali + buffer
-                    $blokMulai   = Carbon::now();
-                    $estimasiKembali = $jadwal->waktu_selesai->greaterThan(Carbon::now())
-                        ? $jadwal->waktu_selesai
-                        : Carbon::now();
-                    $blokSelesai = $estimasiKembali->copy()->addMinutes($buffer);
+            if ($isKendaraan) {
+                if ($butuhSupir) {
+                    $adaSupir = VehicleDispatchService::hasAvailableSupir(
+                        $mulaiBaru,
+                        $selesaiBaru,
+                        $aset->wajib_sim ?? 'SIM A'
+                    );
+
+                    if (!$adaSupir) {
+                        return back()
+                            ->withInput()
+                            ->with('error', 'Semua supir kampus dengan kualifikasi ' . ($aset->wajib_sim ?? 'SIM A') . ' sedang bertugas pada jam tersebut. Silakan pilih Lepas Kunci atau geser jadwal peminjaman.');
+                    }
                 } else {
-                    // Untuk status Menunggu / Disetujui, kunci hanya pada slot tanggalnya +- buffer
-                    $blokMulai   = $jadwal->waktu_mulai->copy()->subMinutes($buffer);
-                    $blokSelesai = $jadwal->waktu_selesai->copy()->addMinutes($buffer);
+                    if (trim((string) $request->no_sim_peminjam) === '') {
+                        return back()
+                            ->withInput()
+                            ->withErrors([
+                                'no_sim_peminjam' => 'Nomor SIM aktif wajib diisi untuk peminjaman kendaraan lepas kunci.',
+                            ]);
+                    }
                 }
+            }
 
-                if ($mulaiBaru->lt($blokSelesai) && $selesaiBaru->gt($blokMulai)) {
-                    $infoSlot = $jadwal->waktu_mulai->format('d M Y H:i') . ' – ' . $jadwal->waktu_selesai->format('d M Y H:i');
-                    return back()->withInput()->with('error', "Jadwal bertabrakan dengan peminjaman lain ({$infoSlot}, termasuk jeda inspeksi gudang {$buffer} menit). Silakan pilih jam lain.");
-                }
+            // Cek bentrok jadwal + buffer time via JadwalPeminjamanService & VehicleDispatchService
+            $bentrok       = JadwalPeminjamanService::cekBentrokAset($aset->id_aset, $mulaiBaru, $selesaiBaru);
+            $bufferEfektif = $isKendaraan ? max($buffer, 60) : $buffer;
+            $bentrokMobil  = $isKendaraan
+                ? VehicleDispatchService::isAsetBentrok($aset->id_aset, $mulaiBaru, $selesaiBaru, $bufferEfektif)
+                : false;
+
+            if ($bentrok !== null || $bentrokMobil) {
+                $rekomendasi = JadwalPeminjamanService::buatRekomendasiCerdas($aset, $mulaiBaru, $selesaiBaru);
+                $infoSlot    = $bentrok['info_slot'] ?? ($mulaiBaru->format('H:i') . '–' . $selesaiBaru->format('H:i'));
+
+                return back()
+                    ->withInput()
+                    ->with('error', "Jadwal bertabrakan dengan peminjaman lain ({$infoSlot}, termasuk jeda inspeksi {$bufferEfektif} menit). Pilih salah satu rekomendasi alternatif di bawah atau atur ulang jadwal Anda.")
+                    ->with('rekomendasi_jadwal', $rekomendasi);
             }
 
             $waktuPengajuan = Carbon::now();
             $batasSlaAdmin  = $waktuPengajuan->copy()->addHours(24);
 
-            Peminjaman::create([
-                'id_user'           => $user->id_user,
-                'id_aset'           => $aset->id_aset,
-                'waktu_pengajuan'   => $waktuPengajuan,
-                'waktu_mulai'       => $mulaiBaru,
-                'waktu_selesai'     => $selesaiBaru,
-                'tujuan_penggunaan' => $request->tujuan_penggunaan,
-                'status_pengajuan'  => 'Menunggu',
-                'batas_sla_admin'   => $batasSlaAdmin,
-            ]);
+            // Simpan secara eksplisit agar kolom kendaraan & supir tidak terabaikan
+            $peminjaman = new Peminjaman();
+            $peminjaman->id_user           = $user->id_user;
+            $peminjaman->id_aset           = $aset->id_aset;
+            $peminjaman->waktu_pengajuan   = $waktuPengajuan;
+            $peminjaman->waktu_mulai       = $mulaiBaru;
+            $peminjaman->waktu_selesai     = $selesaiBaru;
+            $peminjaman->tujuan_penggunaan = $request->tujuan_penggunaan;
+            $peminjaman->butuh_supir       = $butuhSupir;
+            $peminjaman->supir_id          = null; // Diisi Admin saat Approve (Pola A)
+            $peminjaman->no_sim_peminjam   = ($isKendaraan && !$butuhSupir) ? trim((string) $request->no_sim_peminjam) : null;
+            $peminjaman->status_pengajuan  = 'Menunggu';
+            $peminjaman->batas_sla_admin   = $batasSlaAdmin;
+            $peminjaman->save();
 
-            return redirect()->route('peminjam.dashboard')
-                ->with('success', 'Pengajuan peminjaman berhasil dikirim! Jadwal Anda telah diamankan dan menunggu verifikasi Admin.');
+            $pesanSukses = $butuhSupir
+                ? 'Pengajuan peminjaman kendaraan (Dengan Supir Kampus) berhasil dikirim! Menunggu verifikasi dan penugasan supir oleh Admin.'
+                : 'Pengajuan peminjaman berhasil dikirim! Jadwal Anda telah diamankan dan menunggu verifikasi Admin.';
+
+            return redirect()->route('peminjam.dashboard')->with('success', $pesanSukses);
         });
     }
 
     public function show($id)
     {
-        $peminjaman = Peminjaman::with(['aset', 'user', 'inspeksi'])
+        $peminjaman = Peminjaman::with(['aset', 'user', 'inspeksi', 'supir'])
             ->where('id_user', Auth::user()->id_user)
             ->findOrFail($id);
 
@@ -182,29 +221,25 @@ class PeminjamController extends Controller
     // Halaman Daftar & Status Seluruh Aset
     public function asetIndex()
     {
-        // Otomatis bebaskan jadwal dari pengajuan 'Menunggu' yang melewati batas SLA 24 jam
-        Peminjaman::where('status_pengajuan', 'Menunggu')
-            ->whereNotNull('batas_sla_admin')
-            ->where('batas_sla_admin', '<', Carbon::now())
-            ->update(['status_pengajuan' => 'Ditolak']);
+        JadwalPeminjamanService::bersihkanJadwalKedaluwarsa();
 
         $asets = Aset::with([
-                'peminjaman' => function ($query) {
-                    $query->whereIn('status_pengajuan', ['Dipinjam', 'Disetujui', 'Menunggu'])
-                          ->where(function ($q) {
-                              $q->where('status_pengajuan', 'Dipinjam')
-                                ->orWhere('waktu_selesai', '>', Carbon::now());
-                          })
-                          ->orderBy('waktu_mulai', 'asc');
-                },
-            ])
+            'peminjaman' => function ($query) {
+                $query->whereIn('status_pengajuan', ['Dipinjam', 'Disetujui', 'Menunggu'])
+                    ->where(function ($q) {
+                        $q->where('status_pengajuan', 'Dipinjam')
+                            ->orWhere('waktu_selesai', '>', Carbon::now());
+                    })
+                    ->orderBy('waktu_mulai', 'asc');
+            },
+        ])
             ->orderByDesc('status_aktif')
             ->orderBy('nama_aset', 'asc')
             ->get();
 
         return view('peminjam.aset', [
             'asets'       => $asets,
-            'bufferMenit' => self::BUFFER_MENIT,
+            'bufferMenit' => JadwalPeminjamanService::bufferMenit(),
         ]);
     }
 }
