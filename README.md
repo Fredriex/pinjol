@@ -72,6 +72,7 @@
    composer install
    npm install && npm run build
    ```
+<<<<<<< HEAD
 
 3. **Konfigurasi environment & database**
    ```bash
@@ -88,3 +89,20 @@
 
 ---
 
+=======
+
+3. **Konfigurasi environment & database**
+   ```bash
+   cp .env.example .env
+   php artisan key:generate
+   touch database/database.sqlite
+   php artisan migrate
+   ```
+
+4. **Jalankan server aplikasi**
+   ```bash
+   php artisan serve
+   ```
+
+---
+>>>>>>> main
