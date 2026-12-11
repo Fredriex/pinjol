@@ -159,6 +159,9 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::patch('/users/{id}/toggle-banned', [UserController::class, 'toggleBanned'])->name('users.toggleBanned');
+        Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        Route::put('/users/{id}', [UserController::class, 'update'])->name('users.update');
+        Route::delete('/users/{id}', [UserController::class, 'destroy'])->name('users.destroy');
 
         Route::resource('kategori-aset', KategoriAsetController::class)->except(['create', 'edit']);
         Route::patch('kategori-aset/{kategoriAset}/toggle-status', [KategoriAsetController::class, 'toggleStatus'])
