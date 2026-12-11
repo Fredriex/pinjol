@@ -9,7 +9,7 @@
                     Proses verifikasi fisik, serah terima aset, dan inspeksi foto pengembalian barang.
                 </p>
             </div>
-            
+            <x-petugas-qr-scanner />
         </div>
     </x-slot>
 
